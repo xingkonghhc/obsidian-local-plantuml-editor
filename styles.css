@@ -1,0 +1,308 @@
+/*
+ * Copyright (c) 2026 xingkonghhc
+ * SPDX-License-Identifier: GPL-3.0-only
+ * @author xingkonghhc
+ * @created 2026-12-12
+ * @responsibility 提供内联图、错误卡、渲染态、浮窗、查看器与设置页诊断区的样式钩子。
+ */
+
+/* ------------------------------------------------------------------------- */
+/* 内联图容器及其状态                                                         */
+/* ------------------------------------------------------------------------- */
+
+.plantuml-render {
+  position: relative;
+}
+
+.plantuml-render.is-empty {
+  opacity: 0.7;
+}
+
+.plantuml-render.is-pending,
+.plantuml-render.is-rendering,
+.plantuml-rendering {
+  opacity: 0.75;
+}
+
+.plantuml-render.is-stale {
+  /* 保留旧图，仅叠加「未更新」角标与细进度条 */
+}
+
+.plantuml-render.is-error {
+  /* 错误卡或「旧图 + 错误条」的容器 */
+}
+
+/* 内联图本体：限制在正文宽度内，避免撑破阅读视图 */
+.plantuml-render-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* 渲染中 / 空态 / 未配置时的文字提示 */
+.plantuml-render-hint {
+  padding: 8px 12px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-align: center;
+}
+
+/* 「未更新」角标与顶部细进度条 */
+.plantuml-render-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.plantuml-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 错误卡（标题 / 说明 / 诊断 / 动作按钮）                                    */
+/* ------------------------------------------------------------------------- */
+
+.plantuml-error {
+  padding: 8px 12px;
+}
+
+.plantuml-error-title {
+  font-weight: 600;
+}
+
+.plantuml-error-message {
+  margin-top: 4px;
+}
+
+/* 诊断详情：等宽小字、可换行，长路径不撑破容器 */
+.plantuml-error-detail {
+  margin-top: 6px;
+  max-height: 8em;
+  overflow: auto;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.plantuml-error-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+/* Live Preview 出错行与错误源码面板共用：红色波浪下划线，不遮挡文字 */
+.plantuml-error-line {
+  text-decoration: underline wavy #e5484d;
+  text-underline-offset: 2px;
+}
+
+/* 错误源码面板：等宽字体、可滚动；行内错误行同样显示波浪线 */
+.plantuml-error-source {
+  margin: 8px 0 0;
+  max-height: 16em;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--background-primary-alt, var(--background-secondary));
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.plantuml-error-source .plantuml-error-line {
+  text-decoration: underline wavy #e5484d;
+  text-underline-offset: 2px;
+}
+
+/* 源码面板在上、原因在下：给紧跟其后的原因留出间距 */
+.plantuml-error-source + .plantuml-error-message {
+  margin-top: 8px;
+}
+
+/* 省略标题后源码面板/原因直接位于卡片顶部：去掉多余上边距 */
+.plantuml-error-source:first-child,
+.plantuml-error-message:first-child {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 浮窗（单实例，挂在 document.body 上，position: fixed）                    */
+/* ------------------------------------------------------------------------- */
+
+.plantuml-floating {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.plantuml-floating-header {
+  cursor: grab;
+  user-select: none;
+}
+
+.plantuml-floating.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.plantuml-floating.is-resizing {
+  user-select: none;
+}
+
+/* 右下角尺寸手柄：命中区比视觉略大，便于拖拽 */
+.plantuml-floating-resize {
+  background: linear-gradient(
+    135deg,
+    transparent 0 50%,
+    var(--background-modifier-border) 50% 58%,
+    transparent 58% 72%,
+    var(--background-modifier-border) 72% 80%,
+    transparent 80%
+  );
+  border-bottom-right-radius: 8px;
+  touch-action: none;
+}
+
+.plantuml-floating.is-resizing .plantuml-floating-resize {
+  background-color: var(--background-modifier-hover);
+}
+
+/* 标题过长时省略，避免拖拽手柄被挤出浮窗 */
+.plantuml-floating-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plantuml-floating-body {
+  overflow: auto;
+}
+
+.plantuml-floating-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 错误态只保留拖动区与关闭按钮：标题与缩放工具条不参与布局 */
+.plantuml-floating-title[hidden],
+.plantuml-floating-toolbar[hidden] {
+  display: none;
+}
+
+/* 浮窗内的图片由缩放模型通过 transform 定位，禁止原生拖拽与选中 */
+.plantuml-floating-image {
+  max-width: none;
+  max-height: none;
+  user-select: none;
+}
+
+.plantuml-floating-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+/* ------------------------------------------------------------------------- */
+/* 查看器（全屏覆盖）                                                         */
+/* ------------------------------------------------------------------------- */
+
+.plantuml-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  background: var(--background-primary);
+}
+
+.plantuml-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.plantuml-viewer-canvas {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-height: 0;
+  touch-action: none;
+}
+
+/* 缩放百分比文本（viewer 与 floating 共用） */
+.plantuml-zoom-percent {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 设置页：jar 状态与「检测环境」诊断区                                       */
+/* ------------------------------------------------------------------------- */
+
+.plantuml-settings-status {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.plantuml-settings-diagnostics {
+  margin: 4px 0 8px;
+}
+
+/* 每条诊断一行：左侧标签 + 右侧结果，窄窗口下允许换行 */
+.plantuml-settings-diagnostics-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.plantuml-settings-diagnostics-line .mod-success {
+  color: var(--text-success);
+}
+
+.plantuml-settings-diagnostics-line .mod-warning {
+  color: var(--text-warning);
+}
+
+.plantuml-settings-diagnostics-line .mod-error {
+  color: var(--text-error);
+}
+
+/* ------------------------------------------------------------------------- */
+/* 隐藏状态兜底：[hidden] 必须真正不参与布局（放在末尾以便覆盖上文 display）   */
+/* ------------------------------------------------------------------------- */
+
+/* 说明：兜底规则的原因如下。
+ * 插件的显示/隐藏依赖 element.hidden，但上文 .plantuml-render-image
+ * （display:block 样式声明）、.plantuml-error-actions / .plantuml-floating-toolbar
+ * （display:flex）等规则会覆盖浏览器对 [hidden] 的默认 display:none，
+ * 造成语法错误时旧图残留、提示与错误面板不消失。
+ * 用 !important 统一兜底：优先级高于插件内任何 display 声明（含内联样式）。
+ */
+.plantuml-render [hidden],
+.plantuml-floating [hidden],
+.plantuml-viewer [hidden] {
+  display: none !important;
+}
+
+/* 双保险：内联图本体被隐藏时不显示（容器可能被 Obsidian 额外包裹/替换） */
+.plantuml-render-image[hidden] {
+  display: none !important;
+}

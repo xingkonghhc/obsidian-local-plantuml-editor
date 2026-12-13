@@ -1,0 +1,239 @@
+# PlantUML Local Editor
+
+> Bring your own `plantuml.jar`: offline rendering with a live floating preview, syntax highlighting, completion, a full-screen viewer, and copy as PNG/SVG.
+>
+> 自带 `plantuml.jar` 的离线渲染：浮窗实时预览、语法高亮与补全、查看器、复制 PNG/SVG。
+
+`Desktop only` · `Works offline` · `Bring your own JAR` · `GPL-3.0`
+
+Write PlantUML in a fenced `plantuml` or `puml` block and let the plugin render it with the `plantuml.jar` on your machine. Source and diagrams stay on your device; the plugin itself makes no network requests.
+
+在 Obsidian 里写 `plantuml` / `puml` 代码块，由本机的 `plantuml.jar` 渲染。源码与图纸不出本机，插件自身不发起网络请求。
+
+[Repository](https://github.com/xingkonghhc/obsidian-local-plantuml-editor) · [Releases](https://github.com/xingkonghhc/obsidian-local-plantuml-editor/releases) · [Issues](https://github.com/xingkonghhc/obsidian-local-plantuml-editor/issues)
+
+## 为什么选择它 · Why this plugin
+
+This plugin runs the `plantuml.jar` you choose, so the engine stays in your hands. Pin the exact version your diagrams were written against, upgrade on your own schedule, and keep the jar inside your normal audit and backup process. The plugin package stays small, and rendering happens entirely in a local JVM, so source and diagrams never leave the machine.
+
+On top of rendering, it adds the feedback a diagram-heavy vault needs: a floating live preview that updates as you type, eight syntax token classes, context-aware completion, a full-screen viewer with zoom, and error cards that point at the offending line and show the surrounding source.
+
+本插件运行你指定的 `plantuml.jar`，引擎完全由你掌控：可以固定图表所依赖的确切版本，按自己的节奏升级，并把 jar 纳入常规的审计与备份流程。插件包保持轻量，渲染全部在本机 JVM 完成，源码与图纸不出本机。
+
+在渲染之外，它还提供写图时需要的反馈：随输入更新的浮窗实时预览、8 类语法高亮、上下文补全、可缩放的全屏查看器，以及能定位到行并显示附近源码的错误卡片。
+
+## 功能画廊 · Feature gallery
+
+### 1. 边写边看 · Live floating preview
+
+![plantuml 代码块旁显示浮窗渲染图 / a floating preview next to a plantuml block](assets/screens/hero.png)
+
+When the cursor sits inside a `plantuml` block in Live Preview, a floating window shows the diagram beside your source. Rendering starts 500 ms after you stop typing (300 ms in other contexts), the previous image stays visible until the new one arrives, the window can be resized from its corner, and the diagram is fitted to the window when it opens.
+
+在实时预览（Live Preview）中把光标放进 `plantuml` 代码块，浮窗会在旁边显示当前源码对应的图。停止输入 500ms 后开始渲染（其他场景 300ms），新结果返回前保留上一版图；拖动右下角可调整大小，打开时默认适应窗口。
+
+### 2. 语法高亮 · Syntax highlighting
+
+![八类 token 的语法高亮 / syntax highlighting for eight token classes](assets/screens/highlight.svg)
+
+Inside `plantuml` and `puml` fences, eight token classes are colored: keywords, preprocessor directives, types, arrows, strings, comments, numbers and colors, and stereotypes. Colors come from CSS variables, so a snippet can override any of them without editing the plugin.
+
+`plantuml` / `puml` 围栏内的 8 类 token 会着色：关键字、预处理指令、类型、箭头、字符串、注释、数字与颜色、构造型。配色由 CSS 变量控制，用一段 CSS 片段即可覆盖，无需改插件。
+
+### 3. 上下文补全 · Context-aware completion
+
+![箭头后弹出补全列表 / completion list after an arrow](assets/screens/completion.svg)
+
+Completion suggests keywords, types and common snippets in the code line, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type, appear as you type, and can be summoned with Ctrl+Space.
+
+在代码行内补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，输入时自动弹出，也可按 Ctrl+Space 手动触发。
+
+### 4. 查看器 · Full-screen viewer
+
+![覆盖式查看器与缩放工具栏 / overlay viewer with zoom toolbar](assets/screens/viewer.svg)
+
+Double-click a rendered diagram to open the viewer. Drag to pan, use Ctrl+wheel (Cmd on macOS) to zoom between 10% and 800%, and use Fit, 1:1, or Reset; press Esc to close.
+
+双击渲染图打开查看器。按住拖动平移，Ctrl+滚轮（macOS 也可用 Cmd）在 10%–800% 之间缩放；用「适应窗口」「1:1」「重置」调整视图，Esc 关闭。
+
+### 5. 复制 PNG / SVG · Copy as PNG or SVG
+
+![右键菜单中的复制项 / copy actions in the context menu](assets/screens/copy.svg)
+
+Right-click a diagram and copy it to the system clipboard as PNG or SVG, ready to paste into documents, chat, or design tools. PNG is capped at 8192 px on its longest edge; SVG keeps the vector data intact.
+
+在图上右键，可把当前图以 PNG 或 SVG 写入系统剪贴板，直接粘贴到文档、聊天工具或设计软件。PNG 最长边限制在 8192 像素以内，SVG 保留矢量数据。
+
+### 6. 可读的语法错误 · Readable syntax errors
+
+![错误卡显示行号与源码面板 / error card with line number and source panel](assets/screens/error.svg)
+
+A failed render becomes an error card with the line number, the reason, and the source panel; in Live Preview, the editor also underlines the offending line. PlantUML noise such as the welcome banner, license text, and version output is filtered out.
+
+渲染失败时显示错误卡，包含行号、原因与源码面板，编辑器同时给出错行加红色波浪线。Welcome、license、版本号等无关输出会被过滤，只留下可操作的信息。
+
+### 7. 设置页 · Settings
+
+![插件设置页 / plugin settings page](assets/screens/settings.svg)
+
+Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode and the three editor switches apply immediately and save automatically.
+
+用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式与三个编辑器开关即时生效、自动保存。
+
+## 快速上手 · Quick start
+
+Three steps: install the plugin, point it at a jar and Java, then write a fenced block. The plugin's settings labels are Chinese; commands and paths are language-neutral.
+
+三步走：安装插件、指定 jar 与 Java、写一个代码块。插件的设置项文案为中文，命令与路径不受界面语言影响。
+
+### 1. 安装 · Install
+
+Install from the community list once it becomes available. Until then, install with BRAT from a release, or build from source. The repository is `xingkonghhc/obsidian-local-plantuml-editor`.
+
+上架后可在社区插件中安装；在此之前用 BRAT（需先有 Release）或源码安装。
+
+- **社区插件市场 / Community plugins**：上架后可在「设置 → 第三方插件 → 浏览」中搜索 "PlantUML Local Editor" 安装。在正式上架前，请使用下面两种方式。
+- **BRAT**：在 BRAT 中添加仓库 `xingkonghhc/obsidian-local-plantuml-editor`，安装并启用插件。
+- **源码安装 / From source**：clone, install dependencies, build, then copy the three files into your vault.
+
+  ```bash
+  git clone https://github.com/xingkonghhc/obsidian-local-plantuml-editor.git
+  cd obsidian-local-plantuml-editor
+  npm install
+  npm run build
+  ```
+
+  Build the plugin first, then copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/plantuml-local-editor/`. Keep paths that contain spaces or Chinese characters inside quotes.
+
+  先构建，再把 `main.js`、`manifest.json`、`styles.css` 复制到 `<vault>/.obsidian/plugins/plantuml-local-editor/`。路径含空格或中文时，用引号包住。
+
+  ```bash
+  mkdir -p "/path/to/vault/.obsidian/plugins/plantuml-local-editor"
+  cp main.js manifest.json styles.css "/path/to/vault/.obsidian/plugins/plantuml-local-editor/"
+  ```
+
+  ```powershell
+  New-Item -ItemType Directory -Force "C:\path\to\vault\.obsidian\plugins\plantuml-local-editor" | Out-Null
+  Copy-Item main.js, manifest.json, styles.css "C:\path\to\vault\.obsidian\plugins\plantuml-local-editor\"
+  ```
+
+  三件产物都生成在仓库根目录；`npm run build` 负责输出 `main.js`，`manifest.json` 与 `styles.css` 直接取用。
+
+启用插件后，如果 Obsidian 已经在运行，按 `Ctrl/Cmd + R` 重新加载。
+
+### 2. 配置 jar 与 Java · Configure jar and Java
+
+Open Settings → PlantUML Local Editor, choose the jar, leave the Java field empty if `java` is on your PATH, then run Detect environment.
+
+打开「设置 → PlantUML Local Editor」：
+
+1. **PlantUML jar 路径**：点击「选择文件」选中 `plantuml.jar`，或粘贴完整路径。
+2. **Java 可执行文件路径**：留空则使用系统 `PATH` 中的 `java`；找不到 Java 时填写完整路径。
+3. 点击「检测环境」，确认 Java 版本与 jar 可用。
+
+需要 Java JRE 11 或更高版本（推荐 17），以及支持 `-pipe -tsvg` 的较新 jar。两者都不随插件分发：
+
+- PlantUML jar：<https://plantuml.com/download>
+- Java：<https://adoptium.net/>（Temurin 17）
+
+### 3. 写第一个图 · Write your first diagram
+
+Add a fenced block to any note; `puml` works the same as `plantuml`, and the `@startuml` / `@enduml` wrapper is optional.
+
+在笔记中插入代码块：
+
+````markdown
+```plantuml
+@startuml
+Alice -> Bob: Hello
+Bob --> Alice: Hi
+@enduml
+```
+````
+
+`puml` 与 `plantuml` 完全等价；`@startuml` / `@enduml` 可以省略，插件会自动补全。
+
+## 设置项 · Settings
+
+| 设置 / Setting | 默认 / Default | 说明 / Notes |
+| --- | --- | --- |
+| PlantUML jar 路径 / Jar path | 空 / empty | `plantuml.jar` 的完整路径；可含空格与中文，不需要引号。插件不下载 jar。 |
+| Java 可执行文件路径 / Java path | 空 / empty（使用 `PATH`） | 留空时调用系统 `java`；macOS 从 Dock 启动时 `PATH` 可能不含 JDK，建议填完整路径。 |
+| 预览模式 / Preview mode | 浮窗 / floating | 浮窗模式边写边看；原生模式在光标离开代码块后于内联位置出图。 |
+| 语法高亮 / Syntax highlighting | 开 / on | 为围栏内的 8 类 token 着色；关闭后移除全部装饰。 |
+| 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数。 |
+| 自动弹出补全 / Auto-popup | 开 / on | 输入时自动显示候选；关闭后仍可按 Ctrl+Space 手动触发。 |
+
+## 兼容性与限制 · Compatibility and limits
+
+The plugin is desktop-only and depends on Java; the list below covers the boundaries worth knowing before you rely on it.
+
+插件仅支持桌面端，并依赖 Java。以下边界建议在长期使用前确认。
+
+- **仅桌面端 / Desktop only**：仅支持 Obsidian 桌面版 1.4.0 或更高，不支持移动端。
+- **需要 Java / Java required**：插件不内置、不下载 Java 与 jar；缺少其一时不会渲染。
+- **阅读视图不增强 / Reading view**：阅读视图渲染的是 SVG，没有语法高亮与代码补全。
+- **单块单图 / One diagram per block**：一个代码块只渲染第一张图；多个 `@startuml ... @enduml` 请拆到不同代码块。
+- **别名不跨文件 / Aliases stay local**：补全只索引当前代码块内 `Name as Alias` 的别名，不跨代码块、不跨文件。
+- **`skinparam` 只补参数名 / Parameters only**：不补取值，取值请按 PlantUML 文档手写。
+- **不做语法校验 / No validation**：缺少 `end`、未知关键字等由 jar 的渲染结果报错，插件不提前标记。
+- **复制只进剪贴板 / Clipboard only**：不导出文件；PNG 最长边 8192 像素，超大图按比例缩小。
+- **会话内记忆 / Session-only layout**：浮窗的位置与尺寸只在当前 Obsidian 会话内保留，重启后回到默认值。
+- **远程引用例外 / Remote references**：插件不发网络请求，但源码中的 `!include https://...` 或远程图片仍可能由 PlantUML 或浏览器访问。
+
+### 常见错误 · Common errors
+
+Run the jar once from a terminal to confirm the basics:
+
+```bash
+java -version
+java -jar /path/to/plantuml.jar -version
+```
+
+```powershell
+java -version
+java -jar C:\path\to\plantuml.jar -version
+```
+
+| 错误标题 / Error | 处理 / Fix |
+| --- | --- |
+| 未配置 PlantUML jar | 在设置页选择或粘贴正确的 `plantuml.jar` 路径。 |
+| 找不到 Java 运行时 | 安装 JRE 11+（推荐 17），或填写 java 可执行文件的完整路径。 |
+| Java 无法执行 | macOS/Linux 执行 `chmod +x`，或改填其他 java 路径。 |
+| PlantUML 语法错误 | 按提示检查行号、`@startuml` / `@enduml` 与语法。 |
+| 渲染超时 | 单帧超过 5 秒即超时并重启进程；拆分大图或稍后重试。 |
+| 渲染服务不可用 | 渲染进程连续异常退出；检查 jar/java，保存设置或重启 Obsidian。 |
+| 无法解析渲染输出 | 通常是 jar 版本不兼容；升级到支持 `-pipe -tsvg` 的较新 jar。 |
+| 复制失败 | 提示无法生成 PNG 时改用「复制为 SVG」；提示剪贴板失败时检查系统权限。 |
+
+## FAQ
+
+### 为什么不内置 plantuml.jar？ · Why not bundle the jar?
+
+The jar is large, updates often, and some teams must run a specific version. Keeping it outside the plugin makes the plugin package smaller, lets you upgrade PlantUML without waiting for a plugin release, and keeps the audit surface clear.
+
+jar 体积较大、更新频繁，而且不同团队可能被要求使用特定版本。让 jar 留在插件之外，插件包更小，升级引擎不需要等插件发版，审计范围也更清楚。
+
+### 能完全离线使用吗？ · Does it work fully offline?
+
+Yes. The plugin makes no network requests; rendering runs in a local `java` process. The exception is source that explicitly references remote resources, such as `!include https://...` or remote images, which PlantUML or the browser may still fetch.
+
+能。插件自身不发起网络请求，渲染由本机 `java` 进程完成。唯一的例外是源码显式引用远程资源（例如 `!include https://...` 或远程图片），这类地址可能由 PlantUML 或浏览器主动访问，涉密场景请避免。
+
+### 应该使用哪个 jar 版本？ · Which jar version should I use?
+
+Use a recent official `plantuml.jar` that supports `-pipe -tsvg`. Very old jars or repackaged jars with `-pipe` removed can produce output the plugin cannot parse.
+
+使用官方较新的 `plantuml.jar`，需支持 `-pipe -tsvg`。过旧或被裁剪过 `-pipe` 支持的 jar 可能导致输出无法解析。
+
+### 为什么编辑时内联位置没有图？ · Why is there no diagram where the block sits while editing?
+
+In Live Preview, a code block shows editable source while the cursor is inside it, so Obsidian does not render the inline image. Floating preview fills that gap; switch to native mode if you prefer the inline image after the cursor leaves the block.
+
+实时预览中，光标位于代码块内时 Obsidian 显示可编辑源码，内联位置不出图。浮窗模式用于补足这一段；若更希望光标离开后再看内联图，可切换到原生模式。
+
+## 许可证 · License
+
+GNU General Public License v3.0 (GPL-3.0-only). See [LICENSE](LICENSE).
+
+GNU 通用公共许可证第 3 版（GPL-3.0-only）。见 [LICENSE](LICENSE)。

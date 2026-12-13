@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="copy-title copy-desc">
+  <title id="copy-title">PlantUML 复制为 PNG 或 SVG 示意</title>
+  <desc id="copy-desc">渲染图上的右键菜单包含复制为 PNG 与复制为 SVG，第一项处于高亮状态。</desc>
+  <defs>
+    <clipPath id="copy-win"><rect x="40" y="36" width="1200" height="640" rx="14"/></clipPath>
+  </defs>
+  <rect width="1280" height="720" fill="#1e1e1e"/>
+  <g font-family="'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif" fill="#d4d4d4">
+    <rect x="40" y="36" width="1200" height="640" rx="14" fill="#252526" stroke="#3c3c3c" stroke-width="1.5"/>
+    <g clip-path="url(#copy-win)">
+      <rect x="40" y="36" width="1200" height="52" fill="#2a2a2c"/>
+      <line x1="40" y1="88" x2="1240" y2="88" stroke="#3c3c3c"/>
+    </g>
+    <circle cx="66" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="82" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="98" cy="62" r="4.5" fill="#4a4a4d"/>
+    <text x="124" y="67" font-size="15" fill="#d4d4d4" font-weight="600">diagram.md</text>
+    
+    <rect x="72" y="112" width="780" height="540" rx="10" fill="#1e1e1e" stroke="#3c3c3c"/>
+<text x="96" y="152" font-size="19" fill="#d4d4d4" font-weight="600">系统分层</text>
+<text x="96" y="180" font-size="13" fill="#9a9a9a">右键渲染图，选择复制格式。</text>
+<rect x="110" y="250" width="170" height="96" rx="8" fill="#20242e" stroke="#3a4a6e"/>
+<text x="124" y="274" font-size="13.5" fill="#c9d4f5" font-weight="600">Markdown 笔记</text>
+<line x1="110" y1="284" x2="280" y2="284" stroke="#3a4a6e"/>
+<text x="124" y="306" font-size="11.5" fill="#9aa4b8">plantuml 代码块</text>
+<text x="124" y="326" font-size="11.5" fill="#9aa4b8">本地源码</text>
+<rect x="380" y="250" width="170" height="96" rx="8" fill="#20242e" stroke="#3a4a6e"/>
+<text x="394" y="274" font-size="13.5" fill="#c9d4f5" font-weight="600">渲染器</text>
+<line x1="380" y1="284" x2="550" y2="284" stroke="#3a4a6e"/>
+<text x="394" y="306" font-size="11.5" fill="#9aa4b8">队列 · 缓存</text>
+<text x="394" y="326" font-size="11.5" fill="#9aa4b8">启动 Java</text>
+<rect x="650" y="250" width="170" height="96" rx="8" fill="#20242e" stroke="#3a4a6e"/>
+<text x="664" y="274" font-size="13.5" fill="#c9d4f5" font-weight="600">plantuml.jar</text>
+<line x1="650" y1="284" x2="820" y2="284" stroke="#3a4a6e"/>
+<text x="664" y="306" font-size="11.5" fill="#9aa4b8">本地 JVM 进程</text>
+<text x="664" y="326" font-size="11.5" fill="#9aa4b8">输出 SVG</text>
+<line x1="280" y1="298" x2="371" y2="298" stroke="#6f84c0" stroke-width="1.5"/>
+<path d="M380 298 l-10 -5 v10 z" fill="#6f84c0"/>
+<text x="330" y="290" font-size="11" fill="#8c8c8c" text-anchor="middle">源码</text>
+<line x1="550" y1="298" x2="641" y2="298" stroke="#6f84c0" stroke-width="1.5"/>
+<path d="M650 298 l-10 -5 v10 z" fill="#6f84c0"/>
+<text x="600" y="290" font-size="11" fill="#8c8c8c" text-anchor="middle">stdin</text>
+<text x="465" y="580" font-size="12" fill="#89d185" text-anchor="middle">本地渲染 · 零联网</text>
+<rect x="706" y="346" width="252" height="108" rx="8" fill="#000000" opacity="0.35"/>
+<rect x="700" y="338" width="252" height="108" rx="8" fill="#2d2d30" stroke="#3c3c3c"/>
+<rect x="700" y="338" width="252" height="54" fill="#2f3b5e"/>
+<rect x="700" y="338" width="3" height="54" fill="#7c9cff"/>
+<rect x="718" y="352" width="14" height="14" rx="2" fill="none" stroke="#dbe4ff" stroke-width="1.2"/>
+<circle cx="722" cy="356" r="1.4" fill="#dbe4ff"/>
+<path d="M721 364 l3 -4 2 2 2 -3 3 5" fill="none" stroke="#dbe4ff" stroke-width="1.2"/>
+<text x="746" y="364" font-size="14" fill="#eef2ff">复制为 PNG</text>
+<line x1="700" y1="392" x2="952" y2="392" stroke="#3a3a3c"/>
+<path d="M724 410 l-5 5 5 5 M732 410 l5 5 -5 5" fill="none" stroke="#b8b8b8" stroke-width="1.4" stroke-linecap="round"/>
+<text x="746" y="420" font-size="14" fill="#d4d4d4">复制为 SVG</text>
+<path d="M718 328 l0 18 l4.5 -4.5 l3 7 l3 -1.5 l-3 -6.5 l5.5 0 z" fill="#e8e8e8" stroke="#1e1e1e" stroke-width="1"/>
+<text x="700" y="478" font-size="12" fill="#8c8c8c">复制后可直接粘贴到文档、聊天工具，</text>
+<text x="700" y="498" font-size="12" fill="#8c8c8c">也可以直接拖入设计软件。</text>
+    <text x="1240" y="704" font-size="12" fill="#6b6b6b" text-anchor="end">示意图 · PlantUML Local Editor</text>
+  </g>
+</svg>

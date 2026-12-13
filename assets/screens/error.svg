@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="error-title error-desc">
+  <title id="error-title">PlantUML 语法错误卡示意</title>
+  <desc id="error-desc">浮窗错误卡只保留关闭按钮，源码面板第二行显示红色波浪线，下方给出第 2 行 Syntax Error 说明。</desc>
+  <defs>
+    <clipPath id="error-win"><rect x="40" y="36" width="1200" height="640" rx="14"/></clipPath>
+  </defs>
+  <rect width="1280" height="720" fill="#1e1e1e"/>
+  <g font-family="'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif" fill="#d4d4d4">
+    <rect x="40" y="36" width="1200" height="640" rx="14" fill="#252526" stroke="#3c3c3c" stroke-width="1.5"/>
+    <g clip-path="url(#error-win)">
+      <rect x="40" y="36" width="1200" height="52" fill="#2a2a2c"/>
+      <line x1="40" y1="88" x2="1240" y2="88" stroke="#3c3c3c"/>
+    </g>
+    <circle cx="66" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="82" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="98" cy="62" r="4.5" fill="#4a4a4d"/>
+    <text x="124" y="67" font-size="15" fill="#d4d4d4" font-weight="600">diagram.md</text>
+    
+    <rect x="256" y="148" width="780" height="430" rx="12" fill="#000000" opacity="0.3"/>
+<rect x="250" y="140" width="780" height="430" rx="10" fill="#252526" stroke="#3c3c3c"/>
+<path d="M250 150 a10 10 0 0 1 10 -10 h760 a10 10 0 0 1 10 10 v34 h-780 z" fill="#2f2f31"/>
+<line x1="250" y1="184" x2="1030" y2="184" stroke="#3a3a3c"/>
+<text x="1004" y="167" font-size="18" fill="#b8b8b8" text-anchor="middle">×</text>
+<rect x="274" y="230" width="732" height="180" rx="6" fill="#1e1e1e" stroke="#3c3c3c"/>
+<text x="302" y="264" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">1</text><text x="330" y="264" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#fcd34d" font-weight="700">@startuml</tspan></text>
+<text x="302" y="306" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">2</text><text x="330" y="306" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#d4d4d4">class</tspan></text>
+<text x="302" y="348" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">3</text><text x="330" y="348" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#fcd34d" font-weight="700">@enduml</tspan></text>
+<path d="M330 312 q6 -5 12 0 t12 0 t12 0 t12 0" fill="none" stroke="#e5484d" stroke-width="2"/>
+<circle cx="286" cy="461" r="9" fill="#e5484d"/>
+<text x="286" y="466" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="700">!</text>
+<text x="306" y="466" font-size="14" fill="#d4d4d4"><tspan fill="#e5484d">第 2 行：</tspan><tspan>Syntax Error? (Assumed diagram type: sequence)</tspan></text>
+<text x="306" y="494" font-size="12" fill="#8c8c8c">请检查 @startuml/@enduml 与语法。</text>
+    <text x="1240" y="704" font-size="12" fill="#6b6b6b" text-anchor="end">示意图 · PlantUML Local Editor</text>
+  </g>
+</svg>

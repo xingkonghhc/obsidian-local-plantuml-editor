@@ -1,0 +1,37 @@
+{
+  "name": "plantuml-local-editor",
+  "version": "0.1.0",
+  "description": "在 Obsidian 中完全本地渲染 PlantUML：浮窗预览、查看器、复制为 PNG/SVG。",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs production"
+  },
+  "keywords": [
+    "obsidian",
+    "plantuml",
+    "uml",
+    "diagram"
+  ],
+  "author": "xingkonghhc",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xingkonghhc/obsidian-local-plantuml-editor.git"
+  },
+  "homepage": "https://github.com/xingkonghhc/obsidian-local-plantuml-editor#readme",
+  "bugs": {
+    "url": "https://github.com/xingkonghhc/obsidian-local-plantuml-editor/issues"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
+    "@types/node": "^22.10.0",
+    "builtin-modules": "^4.0.0",
+    "esbuild": "^0.24.0",
+    "obsidian": "latest",
+    "typescript": "^5.7.0"
+  }
+}

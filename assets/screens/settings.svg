@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="settings-title settings-desc">
+  <title id="settings-title">PlantUML Local Editor 设置页示意</title>
+  <desc id="settings-desc">设置页包含 jar 路径与选择文件按钮、Java 路径、预览模式下拉框，以及语法高亮、代码补全、自动弹出补全三个已开启的开关。</desc>
+  <defs>
+    <clipPath id="settings-win"><rect x="40" y="36" width="1200" height="640" rx="14"/></clipPath>
+  </defs>
+  <rect width="1280" height="720" fill="#1e1e1e"/>
+  <g font-family="'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif" fill="#d4d4d4">
+    <rect x="40" y="36" width="1200" height="640" rx="14" fill="#252526" stroke="#3c3c3c" stroke-width="1.5"/>
+    <g clip-path="url(#settings-win)">
+      <rect x="40" y="36" width="1200" height="52" fill="#2a2a2c"/>
+      <line x1="40" y1="88" x2="1240" y2="88" stroke="#3c3c3c"/>
+    </g>
+    <circle cx="66" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="82" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="98" cy="62" r="4.5" fill="#4a4a4d"/>
+    <text x="124" y="67" font-size="15" fill="#d4d4d4" font-weight="600">设置 · PlantUML Local Editor</text>
+    
+    <text x="72" y="126" font-size="12" fill="#9db4ff" font-weight="600" letter-spacing="1">渲染环境</text>
+<text x="72" y="168" font-size="15" fill="#d4d4d4" font-weight="600">PlantUML jar 路径</text>
+<text x="72" y="190" font-size="12" fill="#8c8c8c">选择或粘贴 plantuml.jar 的完整路径，不会自动下载。</text>
+<rect x="540" y="152" width="500" height="38" rx="6" fill="#19191a" stroke="#3c3c3c"/>
+<text x="556" y="176" font-size="13" fill="#d4d4d4" font-family="'JetBrains Mono','Consolas',monospace">/opt/plantuml/plantuml.jar</text>
+<rect x="1052" y="152" width="116" height="38" rx="6" fill="#2f2f31" stroke="#3c3c3c"/><text x="1110.0" y="175.68" font-size="13" fill="#cfcfd2" text-anchor="middle">选择文件</text>
+<text x="72" y="252" font-size="15" fill="#d4d4d4" font-weight="600">Java 可执行文件路径</text>
+<text x="72" y="274" font-size="12" fill="#8c8c8c">留空则使用 PATH 中的 java。</text>
+<rect x="540" y="236" width="628" height="38" rx="6" fill="#19191a" stroke="#3c3c3c"/>
+<text x="556" y="260" font-size="13" fill="#6f6f6f">留空则使用 PATH 中的 java</text>
+<line x1="72" y1="322" x2="1168" y2="322" stroke="#333336"/>
+<text x="72" y="360" font-size="12" fill="#9db4ff" font-weight="600" letter-spacing="1">预览</text>
+<text x="72" y="398" font-size="15" fill="#d4d4d4" font-weight="600">预览模式</text>
+<text x="72" y="420" font-size="12" fill="#8c8c8c">浮窗模式：光标在代码块内时在浮窗中边写边看。</text>
+<rect x="980" y="382" width="188" height="38" rx="6" fill="#19191a" stroke="#3c3c3c"/>
+<text x="996" y="406" font-size="13" fill="#d4d4d4">浮窗模式</text>
+<path d="M1144 398 l5 5 5 -5" fill="none" stroke="#9a9a9a" stroke-width="1.5" stroke-linecap="round"/>
+<line x1="72" y1="452" x2="1168" y2="452" stroke="#333336"/>
+<text x="72" y="490" font-size="12" fill="#9db4ff" font-weight="600" letter-spacing="1">编辑器</text>
+<text x="72" y="524" font-size="15" fill="#d4d4d4" font-weight="600">语法高亮</text>
+<text x="72" y="546" font-size="12" fill="#8c8c8c">为关键字、类型、箭头等 token 着色。</text>
+<rect x="1122" y="510" width="46" height="24" rx="12" fill="#7c9cff"/><circle cx="1156" cy="522" r="9" fill="#ffffff"/>
+<text x="72" y="580" font-size="15" fill="#d4d4d4" font-weight="600">代码补全</text>
+<text x="72" y="602" font-size="12" fill="#8c8c8c">提示关键字、片段、别名与 skinparam 参数。</text>
+<rect x="1122" y="566" width="46" height="24" rx="12" fill="#7c9cff"/><circle cx="1156" cy="578" r="9" fill="#ffffff"/>
+<text x="72" y="636" font-size="15" fill="#d4d4d4" font-weight="600">自动弹出补全</text>
+<text x="72" y="658" font-size="12" fill="#8c8c8c">输入时自动显示候选；关闭后仍可 Ctrl+Space 触发。</text>
+<rect x="1122" y="622" width="46" height="24" rx="12" fill="#7c9cff"/><circle cx="1156" cy="634" r="9" fill="#ffffff"/>
+    <text x="1240" y="704" font-size="12" fill="#6b6b6b" text-anchor="end">示意图 · PlantUML Local Editor</text>
+  </g>
+</svg>

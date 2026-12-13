@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="completion-title completion-desc">
+  <title id="completion-title">PlantUML 上下文补全示意</title>
+  <desc id="completion-desc">光标位于 A - 时弹出补全列表，候选项包含别名 A、箭头 -&gt; 与 --&gt;。</desc>
+  <defs>
+    <clipPath id="completion-win"><rect x="40" y="36" width="1200" height="640" rx="14"/></clipPath>
+  </defs>
+  <rect width="1280" height="720" fill="#1e1e1e"/>
+  <g font-family="'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif" fill="#d4d4d4">
+    <rect x="40" y="36" width="1200" height="640" rx="14" fill="#252526" stroke="#3c3c3c" stroke-width="1.5"/>
+    <g clip-path="url(#completion-win)">
+      <rect x="40" y="36" width="1200" height="52" fill="#2a2a2c"/>
+      <line x1="40" y1="88" x2="1240" y2="88" stroke="#3c3c3c"/>
+    </g>
+    <circle cx="66" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="82" cy="62" r="4.5" fill="#4a4a4d"/>
+    <circle cx="98" cy="62" r="4.5" fill="#4a4a4d"/>
+    <text x="124" y="67" font-size="15" fill="#d4d4d4" font-weight="600">diagram.puml</text>
+    
+    <rect x="72" y="102" width="140" height="28" rx="14" fill="#232a3d" stroke="#3a4a7a"/>
+<path d="M88 108 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2 z" fill="#7c9cff"/>
+<text x="156" y="121" font-size="12.5" fill="#9db4ff" text-anchor="middle">上下文补全</text>
+<rect x="72" y="144" width="1136" height="480" rx="10" fill="#1e1e1e" stroke="#3c3c3c"/>
+<text x="96" y="172" font-size="12" fill="#8c8c8c">diagram.puml</text>
+<text x="1184" y="172" font-size="11" fill="#6f6f6f" text-anchor="end">编辑中 · 第 5 行</text>
+<line x1="72" y1="186" x2="1208" y2="186" stroke="#333336"/>
+<text x="108" y="226" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">1</text><text x="132" y="226" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#6f6f6f">```</tspan><tspan fill="#7c9cff">plantuml</tspan></text>
+<text x="108" y="260" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">2</text><text x="132" y="260" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#fcd34d" font-weight="700">@startuml</tspan></text>
+<text x="108" y="294" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">3</text><text x="132" y="294" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#c4b5fd">participant</tspan><tspan fill="#d4d4d4"> Alice </tspan><tspan fill="#c4b5fd">as</tspan><tspan fill="#d4d4d4"> A</tspan></text>
+<text x="108" y="328" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">4</text><text x="132" y="328" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#d4d4d4">A </tspan><tspan fill="#fda4af" font-weight="700">-&gt;</tspan><tspan fill="#d4d4d4"> Bob: 登录</tspan></text>
+<text x="108" y="362" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">5</text><text x="132" y="362" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#d4d4d4">A -</tspan></text>
+<text x="108" y="396" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">6</text><text x="132" y="396" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#fcd34d" font-weight="700">@enduml</tspan></text>
+<text x="108" y="430" font-size="14" font-family="'JetBrains Mono','Consolas',monospace" fill="#5c5c60" text-anchor="end">7</text><text x="132" y="430" font-size="16" font-family="'JetBrains Mono','Consolas',monospace" fill="#d4d4d4" xml:space="preserve"><tspan fill="#6f6f6f">```</tspan></text>
+<rect x="161" y="340" width="2" height="24" rx="1" fill="#7c9cff"/>
+<text x="96" y="600" font-size="12" fill="#8c8c8c">输入时自动弹出 · Ctrl+Space 手动触发</text>
+<rect x="104" y="378" width="430" height="142" rx="8" fill="#000000" opacity="0.3"/>
+<rect x="96" y="370" width="430" height="142" rx="8" fill="#2b2b2e" stroke="#3c3c3c"/>
+<text x="112" y="391" font-size="11" fill="#8c8c8c">候选</text>
+<text x="508" y="390" font-size="10.5" fill="#6f6f6f" text-anchor="end">3 项</text>
+<line x1="96" y1="400" x2="526" y2="400" stroke="#363639"/>
+<rect x="96" y="400" width="430" height="34" fill="#2b3554"/>
+<rect x="96" y="400" width="3" height="34" fill="#7c9cff"/>
+<text x="120" y="423" font-size="14" fill="#7c9cff" font-family="'JetBrains Mono','Consolas',monospace">A</text>
+<text x="508" y="423" font-size="12" fill="#b9c6ea" text-anchor="end">Alice · 别名</text>
+<text x="120" y="457" font-size="14" fill="#fda4af" font-family="'JetBrains Mono','Consolas',monospace">-&gt;</text>
+<text x="508" y="457" font-size="12" fill="#9a9a9a" text-anchor="end">箭头 · 连线</text>
+<line x1="110" y1="434" x2="514" y2="434" stroke="#363639"/>
+<text x="120" y="491" font-size="14" fill="#fda4af" font-family="'JetBrains Mono','Consolas',monospace">--&gt;</text>
+<text x="508" y="491" font-size="12" fill="#9a9a9a" text-anchor="end">箭头 · 虚线</text>
+<line x1="110" y1="468" x2="514" y2="468" stroke="#363639"/>
+    <text x="1240" y="704" font-size="12" fill="#6b6b6b" text-anchor="end">示意图 · PlantUML Local Editor</text>
+  </g>
+</svg>

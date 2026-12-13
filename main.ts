@@ -1,0 +1,124 @@
+/**
+ * Copyright (c) 2026 xingkonghhc
+ * SPDX-License-Identifier: GPL-3.0-only
+ * @author xingkonghhc
+ * @created 2026-12-12
+ * @responsibility 插件组合根：创建渲染内核与进程依赖，按顺序装配设置页、查看器、浮窗、代码块处理与导出，并在卸载时释放资源。
+ */
+
+import { Plugin } from 'obsidian';
+import { DEFAULT_SETTINGS, type PlantumlSettings, type PreviewMode, type Renderer } from './src/types';
+import { createRenderer } from './src/render/index';
+import { NodeProcessRunner } from './src/render/process';
+import { NodeFileProbe, systemClock } from './src/render/probe';
+import { registerSettings } from './src/settings';
+import { refreshAllPlantumlBlocks, registerCodeBlockProcessor } from './src/view/processor';
+import { openViewer, registerViewer } from './src/ui/viewer';
+import { registerFloating, type FloatingController } from './src/ui/floating';
+import { registerExport } from './src/export/clipboard';
+import { openDiagramMenu } from './src/export/menu';
+
+/** PlantUML Local Editor 插件入口；main.ts 只做装配，不承载业务逻辑 */
+export default class PlantumlLocalEditorPlugin extends Plugin {
+  /** 当前生效的设置（磁盘数据与默认值合并后的结果） */
+  override settings: PlantumlSettings = { ...DEFAULT_SETTINGS };
+
+  /** 渲染门面；onload 创建，onunload 释放 */
+  private renderer: Renderer | null = null;
+  /** 浮窗控制器；设置变化与卸载时都要通知 */
+  private floating: FloatingController | null = null;
+  /** 预览模式订阅者；设置页只提供 onSettingsChange，这里做一次扇出 */
+  private readonly previewModeListeners = new Set<(mode: PreviewMode) => void>();
+
+  override async onload(): Promise<void> {
+    await this.loadSettings();
+
+    // 1. 进程启动器、时钟与文件探测：生产实现；测试注入替身后无需真实 Java
+    const runner = new NodeProcessRunner();
+    const probe = new NodeFileProbe();
+
+    // 2. 渲染门面：配置用 getter 读取，设置变更后无需重建对象
+    const renderer = createRenderer(
+      () => ({ jarPath: this.settings.jarPath, javaPath: this.settings.javaPath }),
+      { runner, clock: systemClock, probe },
+    );
+    this.renderer = renderer;
+
+    // 3. 设置页：路径变更后清缓存、重启 JVM，并刷新所有已渲染块与浮窗
+    registerSettings(this, {
+      processRunner: runner,
+      onSettingsChange: async (next, prev) => {
+        await renderer.reset();
+        refreshAllPlantumlBlocks();
+        this.floating?.refresh();
+        if (next.previewMode !== prev.previewMode) this.emitPreviewMode(next.previewMode);
+      },
+    });
+
+    // 4. 查看器与浮窗：浮窗依赖 getter 读取最新模式，模式订阅由本类扇出
+    registerViewer(this);
+    const floating = registerFloating(this, {
+      getPreviewMode: () => this.settings.previewMode,
+      onPreviewModeChange: (listener) => this.subscribePreviewMode(listener),
+    });
+    this.floating = floating;
+
+    // 5. 代码块处理器：注入渲染器、查看器、右键菜单、浮窗与模式读取
+    registerCodeBlockProcessor(this, {
+      renderer,
+      openViewer: (svg, input) => openViewer(svg, input),
+      openMenu: (event, svg) => openDiagramMenu(event, svg),
+      floating,
+      getPreviewMode: () => this.settings.previewMode,
+    });
+
+    // 6. 导出能力：无常驻资源，只登记装配契约
+    registerExport(this);
+  }
+
+  override onunload(): void {
+    // 先释放 UI（浮窗持有 DOM、手势与菜单监听），再关闭渲染进程；
+    // processor 的防抖定时器与事件监听由 plugin.register 的撤销回调按注册顺序清理。
+    this.floating?.destroy();
+    this.floating = null;
+    this.previewModeListeners.clear();
+
+    const renderer = this.renderer;
+    this.renderer = null;
+    if (renderer) void renderer.dispose();
+  }
+
+  /** 订阅预览模式变化；返回取消订阅函数（供浮窗注册时持有） */
+  private subscribePreviewMode(listener: (mode: PreviewMode) => void): () => void {
+    this.previewModeListeners.add(listener);
+    return () => {
+      this.previewModeListeners.delete(listener);
+    };
+  }
+
+  /** 广播预览模式；单个订阅者异常不得影响设置保存流程 */
+  private emitPreviewMode(mode: PreviewMode): void {
+    for (const listener of [...this.previewModeListeners]) {
+      try {
+        listener(mode);
+      } catch {
+        // 订阅者自身的 DOM 异常与设置持久化无关，忽略后继续通知其他人
+      }
+    }
+  }
+
+  /** 读取持久化设置，并纠正非法枚举值 */
+  async loadSettings(): Promise<void> {
+    const stored = (await this.loadData()) as Partial<PlantumlSettings> | null;
+    const merged: PlantumlSettings = Object.assign({}, DEFAULT_SETTINGS, stored ?? {});
+    if (merged.previewMode !== 'floating' && merged.previewMode !== 'native') {
+      merged.previewMode = DEFAULT_SETTINGS.previewMode;
+    }
+    this.settings = merged;
+  }
+
+  /** 写回持久化设置；具体沙盒路径由 Obsidian 管理 */
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+}
