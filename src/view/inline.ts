@@ -34,6 +34,13 @@ export interface InlineViewOptions {
 type DisplayState = 'empty' | 'pending' | 'rendering' | 'ready' | 'stale' | 'error';
 
 /**
+ * 容器当前所属视图。
+ * 宿主可能先创建新 child 再卸载旧 child；旧视图晚到的 destroy 只能解绑自己，
+ * 不得清空新视图已经写入的节点与属性。
+ */
+const containerOwners = new WeakMap<HTMLElement, InlineView>();
+
+/**
  * 内联图视图。
  *
  * 构造时一次性建立容器、图片、进度条、角标与错误卡；后续 `render()` 只改文本/属性/`img.src`，
@@ -66,6 +73,7 @@ export class InlineView {
     this.options = options;
     this.el = options.container;
     this.el.replaceChildren();
+    containerOwners.set(this.el, this);
     this.el.classList.add('plantuml-render');
     this.el.dataset.plantumlBlockId = options.ownerKey;
     this.el.tabIndex = -1;
@@ -195,6 +203,9 @@ export class InlineView {
     }
     this.bindings.length = 0;
     this.releaseImageUrl();
+    // 容器已被新视图接管：保留新视图的 DOM，避免旧 child 卸载顺序造成整块空白
+    if (containerOwners.get(this.el) !== this) return;
+    containerOwners.delete(this.el);
     this.el.replaceChildren();
     this.el.classList.remove(
       'plantuml-render',

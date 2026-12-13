@@ -4,3 +4,4 @@ dist/
 *.map
 .DS_Store
 cache/
+logs/

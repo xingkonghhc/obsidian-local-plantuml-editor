@@ -9,6 +9,8 @@
 import type { Plugin } from 'obsidian';
 import type { EditorSettings } from './editor/shared/types';
 import { DEFAULT_EDITOR_SETTINGS } from './editor/shared/types';
+import type { DiagnosticsSettings } from './diagnostics/settings';
+import { DEFAULT_DIAGNOSTICS_SETTINGS } from './diagnostics/settings';
 
 // ---------------------------------------------------------------------------
 // 设置
@@ -27,6 +29,8 @@ export interface PlantumlSettings {
   previewMode: PreviewMode;
   /** 编辑器功能设置（语法高亮 / 代码补全）；唯一持久化真相 */
   editor: EditorSettings;
+  /** 诊断日志设置；默认启用且只记录基础事件 */
+  diagnostics: DiagnosticsSettings;
 }
 
 /** 默认设置；读取持久化数据后必须与它合并 */
@@ -38,6 +42,7 @@ export const DEFAULT_SETTINGS: PlantumlSettings = {
     highlight: { ...DEFAULT_EDITOR_SETTINGS.highlight },
     completion: { ...DEFAULT_EDITOR_SETTINGS.completion },
   },
+  diagnostics: { ...DEFAULT_DIAGNOSTICS_SETTINGS },
 };
 
 /** 设置读写与变更广播契约 */

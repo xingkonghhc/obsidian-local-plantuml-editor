@@ -10,7 +10,9 @@ import type { Text } from '@codemirror/state';
 import {
   diagramTypeOf,
   fenceAtLine,
+  findLastEndLine,
   findPlantumlFences,
+  isAfterEnd,
   isClosingFenceLine,
   type PlantumlFence,
 } from '../shared/fences';
@@ -104,12 +106,17 @@ export interface CompletionContextInfo {
   prefix: string;
   blockText: string;
   diagram: DiagramKind;
+  /** 围栏是否有真正的闭合行；false 表示延伸到文末 */
+  closed: boolean;
+  /** 光标是否位于块内最后一个 @end... 之后 */
+  afterEnd: boolean;
 }
 
 /**
  * 一次性解析光标上下文；围栏外、开闭围栏行、其他语言围栏或注释/字符串内返回 null。
+ * 返回值额外携带 closed/afterEnd，供补全源在自动弹出时做边界守卫。
  */
-export function resolveCompletionContext(
+export function probeCompletionContext(
   doc: Text,
   pos: number,
 ): CompletionContextInfo | null {
@@ -122,10 +129,22 @@ export function resolveCompletionContext(
   if (isInsideCommentOrString(doc, fence, lineIndex, prefix)) return null;
 
   const blockText = blockSource(doc, fence);
+  // 光标相对块内容首行的 0 基行号：开围栏行之后的第一行是 0。
+  const cursorLineInBlock = lineIndex - fence.startLine - 1;
   return {
     fence,
     prefix,
     blockText,
     diagram: toDiagramKind(diagramTypeOf(blockText)),
+    closed: fence.closed,
+    afterEnd: isAfterEnd(cursorLineInBlock, findLastEndLine(blockText)),
   };
+}
+
+/** 兼容入口；语义与 probeCompletionContext 一致 */
+export function resolveCompletionContext(
+  doc: Text,
+  pos: number,
+): CompletionContextInfo | null {
+  return probeCompletionContext(doc, pos);
 }

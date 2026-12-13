@@ -131,6 +131,11 @@ export class Debouncer {
     return this.entries.size;
   }
 
+  /** 所有挂起键；组合开始时用于逐个恢复空闲态 */
+  pendingKeys(): string[] {
+    return Array.from(this.entries.keys());
+  }
+
   /** 卸载：清空定时器并拒绝后续调度 */
   dispose(): void {
     this.disposed = true;

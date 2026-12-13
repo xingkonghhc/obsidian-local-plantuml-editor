@@ -23,7 +23,9 @@ import {
   type CompletionItemSpec,
   type DiagramKind,
 } from './data';
-import { resolveCompletionContext } from './context';
+import { debug, setLastCompletion } from '../../diagnostics/logger';
+import { isAnyComposing, isViewComposing } from '../composition';
+import { probeCompletionContext } from './context';
 
 // 补全源每次被调用都读取最新运行时设置，避免沿用注册时的旧开关。
 
@@ -137,7 +139,7 @@ function finishResult(from: number, options: Completion[]): CompletionResult | n
 
 /**
  * 创建 PlantUML 上下文补全源。
- * 只在 plantuml/puml 围栏内容中返回候选；注释与字符串内直接返回 null。
+ * 只在 plantuml/puml 围栏内容中返回候选；组合输入、未闭合围栏与 @end 之后的正文自动返回 null。
  * 「自动弹出 / 仅 Ctrl+Space」由 autoPopup 与 context.explicit 共同决定，
  * 因此扩展可以固定 activateOnTyping，行为仍随设置实时变化。
  */
@@ -145,26 +147,90 @@ export function createCompletionSource(
   getSettings: CompletionSettingsReader,
 ): CompletionSource {
   return (context: CompletionContext) => {
+    const startedAt = Date.now();
     const settings = getSettings();
-    if (!settings.enabled) return null;
-    if (!settings.autoPopup && !context.explicit) return null;
+    const base = {
+      explicit: context.explicit,
+      autoPopup: settings.autoPopup,
+      enabled: settings.enabled,
+    };
+    const probe = (guard: string, extra: Record<string, unknown> = {}): void => {
+      debug('completion:probe', {
+        ...base,
+        ...extra,
+        guard,
+        ms: Date.now() - startedAt,
+      });
+    };
 
-    const resolved = resolveCompletionContext(context.state.doc, context.pos);
-    if (!resolved) return null;
-    const { prefix, blockText, diagram } = resolved;
+    if (!settings.enabled) {
+      probe('disabled');
+      return null;
+    }
+    if (!settings.autoPopup && !context.explicit) {
+      probe('manual');
+      return null;
+    }
 
-    // 成员行（+ - # ~）不做自动弹出，避免 +name 命中 namespace 等通用候选；
-    // 显式 Ctrl+Space 仍放行，保留手动补全能力。
-    if (!context.explicit && isClassMemberLine(prefix)) return null;
+    // 组合态是硬门禁：显式 Ctrl+Space 也不能在输入法组合期间打开弹窗。
+    if (isViewComposing(context.view) || (!context.view && isAnyComposing())) {
+      probe('composing');
+      return null;
+    }
+
+    const resolved = probeCompletionContext(context.state.doc, context.pos);
+    if (!resolved) {
+      probe('context-null');
+      return null;
+    }
+    const { prefix, blockText, diagram, closed, afterEnd } = resolved;
+    const boundary = {
+      closed,
+      afterEnd,
+      fence: closed ? 'closed' : 'unclosed',
+      diagram,
+      prefixLen: prefix.length,
+      blockLines: blockText ? blockText.split('\n').length : 0,
+    };
+
+    // 自动弹出只在闭合围栏内、且尚未越过最后一个 @end 时生效；显式触发仍放行这两个软门禁。
+    if (!context.explicit) {
+      if (!closed) {
+        probe('unclosed', boundary);
+        return null;
+      }
+      if (afterEnd) {
+        probe('after-end', boundary);
+        return null;
+      }
+      // 成员行（+ - # ~）不做自动弹出，避免 +name 命中 namespace 等通用候选；
+      // 显式 Ctrl+Space 仍放行，保留手动补全能力。
+      if (isClassMemberLine(prefix)) {
+        probe('member', boundary);
+        return null;
+      }
+    }
+
+    const finalize = (from: number, options: Completion[]): CompletionResult | null => {
+      const result = finishResult(from, options);
+      probe(result ? 'none' : 'empty', boundary);
+      if (!result) return null;
+      setLastCompletion(result.options.map((option) => option.label));
+      debug('completion:result', {
+        count: result.options.length,
+        fromDelta: context.pos - result.from,
+        truncated: result.options.length >= MAX_OPTIONS,
+        guard: 'none',
+        ms: Date.now() - startedAt,
+      });
+      return result;
+    };
 
     // 1. skinparam 后只补参数名
     const skinparam = SKINPARAM_TAIL.exec(prefix);
     if (skinparam) {
       const query = skinparam[1];
-      return finishResult(
-        context.pos - query.length,
-        collectSpecs(SKINPARAM_ITEMS, diagram, query),
-      );
+      return finalize(context.pos - query.length, collectSpecs(SKINPARAM_ITEMS, diagram, query));
     }
 
     const wordMatch = WORD_TAIL.exec(prefix);
@@ -173,21 +239,24 @@ export function createCompletionSource(
 
     // 2. ! 后只补预处理指令，补全范围包含 !
     if (word.startsWith('!')) {
-      return finishResult(wordFrom, collectSpecs(DIRECTIVE_ITEMS, diagram, word));
+      return finalize(wordFrom, collectSpecs(DIRECTIVE_ITEMS, diagram, word));
     }
 
     // 3. as 后只补当前块的别名
     const asMatch = AS_TAIL.exec(prefix);
     if (asMatch) {
       const query = asMatch[1];
-      return finishResult(context.pos - query.length, collectAliases(blockText, query));
+      return finalize(context.pos - query.length, collectAliases(blockText, query));
     }
 
     // 4. 空行/空前缀只在显式 Ctrl+Space 时列出全部候选
-    if (!word && !context.explicit) return null;
+    if (!word && !context.explicit) {
+      probe('empty', boundary);
+      return null;
+    }
 
     // 5. 通用：关键字 + 类型 + 片段，已有别名前缀也会命中
-    return finishResult(
+    return finalize(
       wordFrom,
       mergeOptions([
         collectAliases(blockText, word),

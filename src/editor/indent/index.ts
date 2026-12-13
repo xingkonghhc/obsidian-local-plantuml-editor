@@ -6,6 +6,7 @@
  * @responsibility 组装 Enter 缩进 feature 描述符，默认始终启用且不提供独立设置开关。
  */
 
+import { isViewComposing } from '../composition';
 import type { EditorFeature } from '../registry';
 import { createPlantumlIndentExtension } from './continuation';
 
@@ -17,5 +18,5 @@ export { createPlantumlIndentExtension, resolveMemberContinuation } from './cont
 export const indentFeature: EditorFeature = {
   id: 'indent',
   isEnabled: () => true,
-  createExtension: () => createPlantumlIndentExtension(),
+  createExtension: () => createPlantumlIndentExtension((view) => isViewComposing(view)),
 };

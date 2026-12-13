@@ -17,6 +17,9 @@ import { refreshEditorFeatures } from './editor/registry';
 import { editorSettingsEqual, normalizeEditorSettings } from './editor/shared/types';
 import { pickJarFile } from './settings/picker';
 import { detectEnvironment } from './settings/probe';
+import { openLogFile } from './settings/diagnostics-log';
+import { clear as clearLog, getLogFilePath } from './diagnostics/logger';
+import { normalizeDiagnosticsSettings } from './diagnostics/settings';
 import {
   formatSize,
   renderDiagnostics,
@@ -47,6 +50,8 @@ export interface SettingsPageDeps {
   fileProbe?: FileProbe;
   /** 是否桌面端；默认 Platform.isDesktopApp，移动端不提供文件选择器 */
   isDesktop?: boolean;
+  /** 诊断日志开关变化回调；主程序据此重配日志单例 */
+  onDiagnosticsChange?: (next: PlantumlSettings, prev: PlantumlSettings) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +163,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl).setName('编辑器').setHeading();
-    this.addEditorToggle(
+    this.addToggle(
       containerEl,
       '语法高亮',
       '为 plantuml/puml 围栏内的关键字、类型、箭头等着色；关闭后移除全部装饰。',
@@ -169,7 +174,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
         }));
       },
     );
-    this.addEditorToggle(
+    this.addToggle(
       containerEl,
       '代码补全',
       '在 plantuml/puml 围栏内提示关键字、片段、别名与 skinparam 参数；关闭后 Ctrl+Space 也不可用。',
@@ -204,10 +209,51 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
         dropdown.setDisabled?.(!settings.editor.completion.enabled);
       });
 
+    // C. 诊断
+    new Setting(containerEl).setName('诊断').setHeading();
+
+    this.addToggle(
+      containerEl,
+      '启用诊断日志',
+      '把 IME、补全与渲染事件写入本地 JSONL 日志；默认开启，便于排查候选丢失。',
+      settings.diagnostics.enabled,
+      (value) => {
+        void this.commit((current) => ({
+          diagnostics: { ...current.diagnostics, enabled: value },
+        }));
+      },
+    );
+    this.addToggle(
+      containerEl,
+      '记录详细字段',
+      '开启后在日志中记录候选标签、事件字段与组合时序；不写入笔记正文。',
+      settings.diagnostics.verbose,
+      (value) => {
+        void this.commit((current) => ({
+          diagnostics: { ...current.diagnostics, verbose: value },
+        }));
+      },
+    );
+
+    new Setting(containerEl)
+      .setName('日志文件')
+      .setDesc(getLogFilePath() || '日志未启用或插件目录不可用。')
+      .addButton((button) => {
+        button.setButtonText('打开日志').onClick(() => {
+          void openLogFile(getLogFilePath());
+        });
+      })
+      .addButton((button) => {
+        button.setButtonText('清空日志').onClick(() => {
+          clearLog();
+          new Notice('诊断日志已清空。');
+        });
+      });
+
     void this.refreshJarStatus();
   }
   /** 渲染布尔开关；addToggle 在旧版宿主或测试桩中可能缺失，缺失时跳过 */
-  private addEditorToggle(
+  private addToggle(
     containerEl: HTMLElement,
     name: string,
     desc: string,
@@ -270,6 +316,12 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     // 编辑器功能与渲染进程无关：只重配 Compartment，不影响已渲染块
     if (!editorSettingsEqual(previous.editor, next.editor)) {
       refreshEditorFeatures(this.plugin);
+    }
+
+    // 日志开关与渲染进程无关：重配日志单例即可，不重建 renderer。
+    if (previous.diagnostics.enabled !== next.diagnostics.enabled
+      || previous.diagnostics.verbose !== next.diagnostics.verbose) {
+      this.deps.onDiagnosticsChange?.(next, previous);
     }
   }
 
@@ -370,6 +422,7 @@ function readSettings(raw: unknown): PlantumlSettings {
     javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
     previewMode: toPreviewMode(source.previewMode),
     editor: normalizeEditorSettings(raw),
+    diagnostics: normalizeDiagnosticsSettings((source as { diagnostics?: unknown }).diagnostics),
   });
 }
 
@@ -380,8 +433,10 @@ function normalizeSettings(settings: PlantumlSettings): PlantumlSettings {
     javaPath: settings.javaPath.trim(),
     previewMode: toPreviewMode(settings.previewMode),
     editor: normalizeEditorSettings(settings),
+    diagnostics: normalizeDiagnosticsSettings(settings.diagnostics),
   };
 }
+
 
 function toPreviewMode(value: unknown): PreviewMode {
   return value === 'native' ? 'native' : 'floating';
@@ -391,6 +446,8 @@ function sameSettings(left: PlantumlSettings, right: PlantumlSettings): boolean 
   return left.jarPath === right.jarPath
     && left.javaPath === right.javaPath
     && left.previewMode === right.previewMode
+    && left.diagnostics.enabled === right.diagnostics.enabled
+    && left.diagnostics.verbose === right.diagnostics.verbose
     && editorSettingsEqual(left.editor, right.editor);
 }
 

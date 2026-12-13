@@ -39,8 +39,13 @@ export function resolveMemberContinuation(state: EditorState): TransactionSpec |
   };
 }
 
+/** 组合态判定；由 feature 注入，默认视为未组合 */
+export type IndentBlocked = (view: EditorView) => boolean;
+
 /** Enter 键位：命中成员行时插入换行与前导缩进，否则返回 false 交回默认键位 */
-function continueMemberLine(view: EditorView): boolean {
+function continueMemberLine(view: EditorView, isBlocked: IndentBlocked): boolean {
+  // 组合输入期间绝不消费 Enter，也不 dispatch 缩进事务。
+  if (isBlocked(view)) return false;
   const spec = resolveMemberContinuation(view.state);
   if (!spec) return false;
   view.dispatch(spec);
@@ -48,6 +53,11 @@ function continueMemberLine(view: EditorView): boolean {
 }
 
 /** 创建 Enter 缩进扩展；Prec.highest 保证优先于补全与宿主 Markdown 键位 */
-export function createPlantumlIndentExtension(): Extension {
-  return Prec.highest(keymap.of([{ key: 'Enter', run: continueMemberLine }]));
+export function createPlantumlIndentExtension(
+  isBlocked: IndentBlocked = () => false,
+): Extension {
+  return Prec.highest(keymap.of([{
+    key: 'Enter',
+    run: (view) => continueMemberLine(view, isBlocked),
+  }]));
 }

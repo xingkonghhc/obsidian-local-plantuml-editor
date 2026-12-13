@@ -11,6 +11,7 @@ import { cacheKey, createRenderCache, type RenderCache } from './cache';
 import type { DiskCache } from './disk-cache';
 import { createError, normalize } from './errors';
 import { normalizeDiagramSource } from './pipe-protocol';
+import { debug } from '../diagnostics/logger';
 import { PlantumlJvmSession } from './process';
 import type { Clock, FileProbe } from './probe';
 import { probeJava, probeJar } from './probe';
@@ -255,11 +256,18 @@ export function createRenderer(
     peek(input: { source: string; format: DiagramFormat }): string | null {
       try {
         const source = normalizeDiagramSource(input.source);
-        if (!source) return null;
+        if (!source) {
+          debug('render:peek', { format: input.format, hit: false, reason: 'empty' });
+          return null;
+        }
         const key = indexKey(input.format, source);
         const memory = memoryIndex.get(key);
-        if (memory) return memory;
+        if (memory) {
+          debug('render:peek', { format: input.format, hit: true, cache: 'memory' });
+          return memory;
+        }
         const disk = diskCache?.getSync(source, input.format) ?? null;
+        debug('render:peek', { format: input.format, hit: disk !== null, cache: 'disk' });
         // 磁盘命中回填内存：同一会话后续挂载不再触碰文件
         if (disk) memoryIndex.set(key, disk);
         return disk;

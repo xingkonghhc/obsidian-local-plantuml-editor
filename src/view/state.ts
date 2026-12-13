@@ -44,6 +44,8 @@ export interface FencedBlock {
   endLine: number;
   lang: string;
   source: string;
+  /** 是否存在真正的闭合围栏行；false 表示延伸到文末 */
+  closed: boolean;
 }
 
 /** 统计有效行数：归一化换行，忽略末尾空行 */
@@ -115,12 +117,26 @@ export function applyRenderSuccess(
   };
 }
 
+/** 归一化源码比较：忽略换行风格与末尾空行，避免 CRLF/尾换行被当成源码变化 */
+export function sameSource(left: string | null | undefined, right: string | null | undefined): boolean {
+  return normalizeSource(left ?? '') === normalizeSource(right ?? '');
+}
+
+function normalizeSource(source: string): string {
+  return source.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+}
+
 /** 快照里是否已有「对应当前源码」的 SVG；adopt/首渲/保存门禁共用 */
 export function hasSvgForSource(
   snapshot: BlockSnapshot | null | undefined,
   source: string,
 ): boolean {
-  return Boolean(snapshot && snapshot.svg !== null && snapshot.svgSource === source);
+  return Boolean(
+    snapshot
+    && snapshot.svg !== null
+    && snapshot.svgSource !== null
+    && sameSource(snapshot.svgSource, source),
+  );
 }
 
 /** 应用失败结果；保留上一版 SVG，仅切换为错误态 */
@@ -312,6 +328,7 @@ export function findPlantumlBlocks(text: string): FencedBlock[] {
         endLine: close < lines.length ? close : Math.max(index, lines.length - 1),
         lang,
         source: lines.slice(index + 1, close).join('\n'),
+        closed: close < lines.length,
       });
     }
     index = close + 1;

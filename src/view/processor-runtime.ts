@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 实现代码块渲染运行时：防抖调度、序号门、在飞请求取消、编辑器点击/聚焦同步与 activeBlock 推送。
+ * @responsibility 实现代码块渲染运行时：防抖调度、序号门、在飞请求取消、组合输入门禁与延迟补渲染。
  */
 
 import type {
@@ -14,7 +14,6 @@ import type {
 } from 'obsidian';
 import type { FloatingApi, FloatingBlockRef, PreviewMode, Renderer } from '../types';
 import { Debouncer, DEFAULT_DEBOUNCE_MS, FLOATING_DEBOUNCE_MS, SYSTEM_TIMERS, type TimerApi } from './debounce';
-import { ErrorLineHighlighter } from './error-highlight';
 import {
   BlockRegistry,
   applyRenderFailure,
@@ -22,31 +21,30 @@ import {
   beginRender,
   countLines,
   createEmptySnapshot,
-  findBlockAtLine,
-  findPlantumlBlocks,
-  toFloatingRef,
-  toOwnerKey,
+  hasSvgForSource,
+  sameSource,
   type BlockSnapshot,
 } from './state';
 import {
   adoptSvg as adoptResolvedSvg,
+  canScheduleMount as canScheduleMountSnapshot,
   resolveMount as resolveMountSnapshot,
   type MountResolution,
 } from './mount-resolution';
 import { shouldSchedule, type RenderTrigger } from './trigger-policy';
+import { blockTitle } from './floating-bridge';
+import { onCompositionChange, isAnyComposing, isEditorComposing } from '../editor/composition';
+import { debug, log } from '../diagnostics/logger';
+import { ownerTag } from './log-tag';
+import { CompositionGate } from './composition-gate';
 import {
-  FloatingPublisher,
-  blockTitle,
-  sameFloatingRef,
-  type FloatingListener,
-} from './floating-bridge';
-import {
-  EditorChangeThrottle,
-  cursorLineFor,
-  watchEditor,
-  type EditorWatchState,
-} from './editor-watch';
+  RuntimeSync,
+  type ActiveBlockListener,
+  type RenderedBlock,
+  type SyncHost,
+} from './runtime-sync';
 
+export type { ActiveBlockListener, RenderedBlock } from './runtime-sync';
 export { blockTitle } from './floating-bridge';
 
 /**
@@ -66,19 +64,7 @@ export interface ProcessorDeps {
   getPreviewMode?: () => PreviewMode;
 }
 
-export type ActiveBlockListener = FloatingListener;
-
-/** 运行时对代码块子视图的最小依赖；具体实现见 processor-block.ts */
-export interface RenderedBlock {
-  readonly ownerKey: string;
-  readonly sourcePath: string;
-  renderSnapshot(snapshot: BlockSnapshot): void;
-  /** 光标同步；source 为该块在当前文档中的最新源码 */
-  syncCursor(line: number, source?: string): void;
-}
-
 const EDITOR_THROTTLE_MS = 50;
-
 /** 全局单调序号：所有代码块与保存强制刷新共用，保证不会出现重复 seq */
 let seqCounter = 0;
 function nextSeq(): number {
@@ -86,7 +72,7 @@ function nextSeq(): number {
   return seqCounter;
 }
 
-/** 处理器运行时：持有状态注册表、防抖器、在飞请求与 activeBlock；模块级单实例，随插件注册创建、随卸载销毁。 */
+/** 处理器运行时：持有状态注册表、防抖器、在飞请求与组合门；模块级单实例，随插件注册创建、随卸载销毁。 */
 export class ProcessorRuntime {
   readonly registry = new BlockRegistry();
   readonly children = new Map<string, Set<RenderedBlock>>();
@@ -97,21 +83,9 @@ export class ProcessorRuntime {
   private readonly debouncer: Debouncer;
   private readonly aborts = new Map<string, AbortController>();
   private readonly generations = new Map<string, number>();
-  private readonly activeListeners = new Set<ActiveBlockListener>();
-  private readonly errorHighlighter = new ErrorLineHighlighter();
-
-  private readonly editorWatch: EditorWatchState = {
-    paths: new WeakMap<Editor, string>(),
-    watchers: new Map<Editor, () => void>(),
-  };
-  private readonly publisher: FloatingPublisher;
-  private readonly editorChanges: EditorChangeThrottle;
-
-  private activeKey: string | null = null;
-  private activeRef: FloatingBlockRef | null = null;
-  private activeEditor: Editor | null = null;
-  /** 光标当前是否停在活动块内；用于区分「离开/重新进入」边沿，activeKey 保留以继续刷新内容 */
-  private insideBlock = false;
+  private readonly gate = new CompositionGate();
+  private readonly sync: RuntimeSync;
+  private readonly offComposition: () => void;
   private disposed = false;
 
   constructor(plugin: Plugin, deps: ProcessorDeps | null) {
@@ -119,21 +93,39 @@ export class ProcessorRuntime {
     this.deps = deps;
     this.timers = deps?.timers ?? SYSTEM_TIMERS;
     this.debouncer = new Debouncer({ timers: this.timers });
-    this.publisher = new FloatingPublisher(
-      () => this.deps?.floating,
-      this.activeListeners,
-    );
-    this.editorChanges = new EditorChangeThrottle(
-      this.timers,
-      EDITOR_THROTTLE_MS,
-      (editor, path) => this.syncEditor(editor, path),
-    );
+    const host: SyncHost = {
+      plugin,
+      registry: this.registry,
+      children: this.children,
+      isBlocked: () => this.gate.isBlocked(),
+      floating: () => this.deps?.floating,
+      isKeyBusy: (ownerKey) => this.isKeyBusy(ownerKey),
+      cancelPending: (ownerKey) => this.cancelPendingRender(ownerKey),
+      flushPending: (ownerKey) => {
+        if (!this.debouncer.hasPending(ownerKey)) return false;
+        this.debouncer.flush(ownerKey);
+        return true;
+      },
+      deferEditorSync: (key, task) => this.gate.defer('editor-sync', key, task),
+      deferFileModified: (file) => {
+        this.gate.defer('file-modified', file.path, () => this.handleFileModified(file));
+        log('ime:defer', { action: 'file-modified', path: ownerTag(file.path) });
+      },
+      handleEditorChange: (editor, path) => this.handleEditorChange(editor, path),
+      schedule: (ownerKey, sourcePath, source, lineStart, trigger) => {
+        this.schedule(ownerKey, sourcePath, source, lineStart, trigger);
+      },
+      applyEmpty: (ownerKey, base, source) => this.applyEmpty(ownerKey, base, source),
+    };
+    this.sync = new RuntimeSync(host, this.timers, EDITOR_THROTTLE_MS);
+    this.offComposition = onCompositionChange((_view, composing) => {
+      if (composing) this.noteCompositionStart();
+      else this.noteCompositionEnd();
+    });
   }
-
   setDeps(deps: ProcessorDeps | null): void {
     this.deps = deps;
   }
-
   addChild(ownerKey: string, child: RenderedBlock): void {
     let set = this.children.get(ownerKey);
     if (!set) {
@@ -149,10 +141,51 @@ export class ProcessorRuntime {
     set.delete(child);
     if (set.size === 0) this.children.delete(ownerKey);
   }
+  /** 组合门当前是否关闭渲染写入 */
+  isCompositionBlocked(): boolean {
+    return this.gate.isBlocked();
+  }
+
+  /** 进入组合：取消防抖，后续调度/通知/保存/编辑器同步只入队 */
+  noteCompositionStart(): void {
+    if (this.disposed || this.gate.isBlocked()) return;
+    this.gate.begin();
+    // 组合期间不再有任何防抖请求；被取消的键恢复空闲，结束后由 flush 重新求值
+    for (const key of this.debouncer.pendingKeys()) this.cancelPendingRender(key);
+    this.debouncer.cancelAll();
+  }
+
+  /** 离开组合：先补同步编辑器，再按固定顺序执行延迟队列 */
+  noteCompositionEnd(): void {
+    if (this.disposed || !this.gate.isBlocked()) return;
+    this.gate.end();
+    this.flushComposition();
+  }
+
+  /** 组合中的块挂载：只记录待办，不创建 InlineView */
+  deferBlockMount(ownerKey: string, task: () => void): void {
+    this.gate.defer('mount', ownerKey, task);
+    log('block:defer-mount', { owner: ownerTag(ownerKey) });
+  }
+
+  /** mount 唯一谓词；peek 命中、已有当前图、空块、错误态同源码、在飞请求都不再请求 */
+  canScheduleMount(
+    ownerKey: string,
+    snapshot: BlockSnapshot | null,
+    source: string,
+    peekHit: boolean,
+  ): boolean {
+    return canScheduleMountSnapshot({
+      snapshot,
+      source,
+      peekHit,
+      inFlight: this.aborts.has(ownerKey),
+    });
+  }
 
   /**
    * 源码变化：先过触发门禁，允许后才进入 stale/rendering 并在防抖窗口后发出请求。
-   * 门禁不通过时直接返回：不改 phase、不 notify、不发请求。
+   * 组合期间 mount/manual 入队保留，edit/save/leave 直接丢弃。
    */
   schedule(
     ownerKey: string,
@@ -162,8 +195,39 @@ export class ProcessorRuntime {
     trigger: RenderTrigger = 'manual',
   ): void {
     if (this.disposed || !this.deps) return;
+    if (this.gate.isBlocked()) {
+      if (trigger === 'mount' || trigger === 'manual') {
+        this.gate.defer(trigger === 'mount' ? 'mount' : 'schedule', ownerKey, () => {
+          const latest = this.registry.get(ownerKey);
+          this.schedule(ownerKey, sourcePath, latest?.source ?? source, lineStart, trigger);
+        });
+        log('ime:defer', {
+          action: 'schedule',
+          trigger,
+          owner: ownerTag(ownerKey),
+          sourceLines: countLines(source),
+        });
+      } else {
+        debug('render:skip', { trigger, reason: 'ime', owner: ownerTag(ownerKey) });
+      }
+      return;
+    }
 
     const snapshot = this.registry.get(ownerKey) ?? null;
+    // 同源码且已就绪：重挂载不得重新 beginRender/stale/notify
+    if (trigger !== 'manual' && snapshot && sameSource(snapshot.source, source)
+      && hasSvgForSource(snapshot, source) && snapshot.phase === 'idle'
+      && !this.debouncer.hasPending(ownerKey) && !this.aborts.has(ownerKey)) {
+      debug('render:skip', { trigger, reason: 'same-source', owner: ownerTag(ownerKey) });
+      return;
+    }
+    // 错误态同源码：保持错误卡，只有源码变化或显式重试才重新请求
+    if (trigger === 'mount' && snapshot && snapshot.phase === 'error'
+      && sameSource(snapshot.source, source)) {
+      debug('render:skip', { trigger, reason: 'error-same-source', owner: ownerTag(ownerKey) });
+      return;
+    }
+
     // 行范围以本次源码为准：空块回填时旧快照的 lineCount 会误判光标在块外
     const cursorInside = this.isCursorInsideBlock(
       sourcePath,
@@ -171,6 +235,7 @@ export class ProcessorRuntime {
       countLines(source),
     );
     if (!shouldSchedule({ trigger, snapshot, source, cursorInside })) {
+      debug('render:skip', { trigger, reason: 'gate', owner: ownerTag(ownerKey), cursorInside });
       // 块外保存：取消挂起防抖并恢复空闲态，避免留下永久 stale
       if (trigger === 'save' && !cursorInside) this.cancelPendingRender(ownerKey);
       return;
@@ -187,23 +252,50 @@ export class ProcessorRuntime {
     this.registry.set(next);
     this.notify(ownerKey, next);
 
+    const delayMs = this.deps?.getPreviewMode?.() === 'floating'
+      ? FLOATING_DEBOUNCE_MS
+      : DEFAULT_DEBOUNCE_MS;
+    debug('render:schedule', {
+      trigger,
+      owner: ownerTag(ownerKey),
+      phase: next.phase,
+      sourceLines: countLines(source),
+      delayMs,
+    });
     this.debouncer.schedule(ownerKey, () => {
       void this.request(ownerKey, sourcePath, source);
-    }, this.deps?.getPreviewMode?.() === 'floating' ? FLOATING_DEBOUNCE_MS : DEFAULT_DEBOUNCE_MS);
+    }, delayMs);
   }
 
   refresh(ownerKey: string): void {
     const snapshot = this.registry.get(ownerKey);
     if (!snapshot || this.disposed) return;
+    if (this.gate.isBlocked()) {
+      this.gate.defer('refresh', ownerKey, () => this.refresh(ownerKey));
+      log('ime:defer', { action: 'refresh', owner: ownerTag(ownerKey) });
+      return;
+    }
     this.debouncer.cancel(ownerKey);
     void this.request(ownerKey, snapshot.sourcePath, snapshot.source);
   }
 
+  /** 设置变更后的全量刷新；同一 (path, source) 只请求一次，避免克隆键造成双倍请求 */
   refreshAll(): void {
-    for (const snapshot of this.registry.list()) this.refresh(snapshot.ownerKey);
+    if (this.disposed) return;
+    if (this.gate.isBlocked()) {
+      this.gate.defer('refresh', 'all', () => this.refreshAll());
+      log('ime:defer', { action: 'refresh-all' });
+      return;
+    }
+    const seen = new Set<string>();
+    for (const snapshot of this.registry.list()) {
+      const key = `${snapshot.sourcePath}\u0000${snapshot.source}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      this.refresh(snapshot.ownerKey);
+    }
   }
-
-  /** 挂载：按源码认领/迁移/新建快照，不发起请求；同帧可用 svg 由调用方 render */
+  /** 挂载：按源码认领/迁移/克隆/新建快照，不发起请求；同帧可用 svg 由调用方 render */
   resolveMount(
     ownerKey: string,
     sourcePath: string,
@@ -225,76 +317,80 @@ export class ProcessorRuntime {
   }
 
   isCursorInsideBlock(sourcePath: string, lineStart: number, lineCount: number): boolean {
-    const line = cursorLineFor(this.plugin, sourcePath);
-    return line !== null && line >= lineStart && line <= lineStart + lineCount + 1;
-  }
-
-  handleFileModified(file: TAbstractFile): void {
-    if (this.disposed || !this.deps) return;
-    for (const snapshot of this.registry.list()) {
-      if (snapshot.sourcePath !== file.path) continue;
-      if (!this.isCursorInsideBlock(snapshot.sourcePath, snapshot.lineStart, snapshot.lineCount)) {
-        this.cancelPendingRender(snapshot.ownerKey);
-        continue;
-      }
-      if (this.debouncer.hasPending(snapshot.ownerKey)) {
-        this.debouncer.flush(snapshot.ownerKey);
-        continue;
-      }
-      this.schedule(snapshot.ownerKey, snapshot.sourcePath, snapshot.source, snapshot.lineStart, 'save');
-    }
-  }
-
-  handleEditorChange(editor: Editor, path: string | undefined): void {
-    if (this.disposed || !path) return;
-    this.editorChanges.push(editor, path);
-  }
-
-  activate(ownerKey: string): void {
-    const snapshot = this.registry.get(ownerKey);
-    if (!snapshot) return;
-    this.activeKey = ownerKey;
-    this.setActive(toFloatingRef(snapshot, blockTitle(snapshot.sourcePath, snapshot.lineStart)));
-  }
-
-  getActive(): FloatingBlockRef | null {
-    return this.activeRef;
-  }
-  syncActiveBlockFromEditor(): void {
-    const info = this.plugin.app.workspace.activeEditor;
-    if (info?.editor && info.file?.path) this.syncEditor(info.editor, info.file.path);
-  }
-
-  subscribe(listener: ActiveBlockListener): () => void {
-    this.activeListeners.add(listener);
-    return () => this.activeListeners.delete(listener);
+    return this.sync.isCursorInsideBlock(sourcePath, lineStart, lineCount);
   }
 
   isCursorInside(sourcePath: string, section: MarkdownSectionInformation | null): boolean {
-    if (!section) return false;
-    const line = cursorLineFor(this.plugin, sourcePath);
-    return line !== null && line >= section.lineStart && line <= section.lineEnd;
+    return this.sync.isCursorInside(sourcePath, section);
+  }
+
+  /** 自动保存：组合期间延迟；源码未变的块不重新渲染 */
+  handleFileModified(file: TAbstractFile): void {
+    if (this.disposed) return;
+    this.sync.handleFileModified(file);
+  }
+
+  /** 编辑器变更：组合期间（含 compositionstart 丢失）延迟同步，不进入节流器 */
+  handleEditorChange(editor: Editor, path: string | undefined): void {
+    if (this.disposed || !path) return;
+    const composing = isEditorComposing(editor);
+    // 回退读取到组合已结束却仍卡在门内：视为 compositionend 丢失，强制收尾
+    if (this.gate.isBlocked() && !composing && !isAnyComposing()) this.noteCompositionEnd();
+    if (this.gate.isBlocked() || composing) {
+      if (!this.gate.isBlocked()) this.noteCompositionStart();
+      this.gate.defer('editor-sync', path, () => this.sync.syncEditorNow(editor, path));
+      log('ime:defer', { action: 'editor-sync', path: ownerTag(path) });
+      return;
+    }
+    this.sync.pushEditorChange(editor, path);
+  }
+
+  activate(ownerKey: string): void {
+    this.sync.activate(ownerKey);
+  }
+
+  /** 组合期间返回 null：浮窗 resync 不得绕过门禁直接 bindTo */
+  getActive(): FloatingBlockRef | null {
+    if (this.gate.isBlocked()) return null;
+    return this.sync.getActive();
+  }
+
+  syncActiveBlockFromEditor(): void {
+    if (this.disposed) return;
+    this.sync.syncActiveBlockFromEditor();
+  }
+
+  subscribe(listener: ActiveBlockListener): () => void {
+    return this.sync.subscribe(listener);
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.offComposition();
+    this.gate.clear();
     this.debouncer.dispose();
-    this.editorChanges.dispose();
-    for (const off of this.editorWatch.watchers.values()) off();
-    this.editorWatch.watchers.clear();
+    this.sync.dispose();
     for (const controller of this.aborts.values()) controller.abort();
     this.aborts.clear();
     this.generations.clear();
     this.children.clear();
-    this.activeListeners.clear();
     this.registry.clear();
-    this.activeKey = null;
-    this.activeRef = null;
-    this.insideBlock = false;
-    this.activeEditor = null;
-    this.errorHighlighter.clear();
     this.deps = null;
+  }
+
+  /** 组合结束：补一次编辑器同步，再按 mount→notify→file→refresh→editor-sync→schedule 执行待办 */
+  private flushComposition(): void {
+    const startedAt = Date.now();
+    this.gate.defer('editor-sync', 'active', () => this.sync.syncActiveBlockFromEditor());
+    const stats = this.gate.flush();
+    log('ime:flush', {
+      executed: stats.executed,
+      dropped: stats.dropped,
+      errors: stats.errors,
+      remaining: stats.remaining,
+      durationMs: Date.now() - startedAt,
+    });
   }
 
   private async request(ownerKey: string, sourcePath: string, source: string): Promise<void> {
@@ -327,16 +423,30 @@ export class ProcessorRuntime {
     if (this.disposed) return;
     if ((this.generations.get(ownerKey) ?? 0) !== generation) return;
     if (this.aborts.get(ownerKey) === controller) this.aborts.delete(ownerKey);
-    if (result.status === 'cancelled') return;
+    if (result.status === 'cancelled') {
+      debug('render:result', { status: 'cancelled', owner: ownerTag(ownerKey) });
+      return;
+    }
 
     const current = this.registry.get(ownerKey);
     if (!current) return;
     const next = result.status === 'ok'
       ? applyRenderSuccess(current, result, source)
       : applyRenderFailure(current, result.error, result.seq);
-    if (next === current) return; // 过期或重复结果：序号门直接丢弃
+    if (next === current) { // 过期或重复结果：序号门直接丢弃
+      debug('render:result', { status: result.status, owner: ownerTag(ownerKey), applied: false });
+      return;
+    }
 
     this.registry.set(next);
+    // 组合中状态机照常推进，DOM 表现由 notify 门禁延迟
+    debug('render:result', {
+      status: result.status,
+      owner: ownerTag(ownerKey),
+      applied: true,
+      deferred: this.gate.isBlocked(),
+      phase: next.phase,
+    });
     this.notify(ownerKey, next);
   }
 
@@ -370,117 +480,14 @@ export class ProcessorRuntime {
     controller.abort();
   }
 
+  /** 组合期间只记录待办：flush 时读取注册表最新快照，避免上屏旧闭包 */
   private notify(ownerKey: string, snapshot: BlockSnapshot): void {
-    const set = this.children.get(ownerKey);
-    if (set) for (const child of set) child.renderSnapshot(snapshot);
-    this.refreshActive(ownerKey);
-  }
-
-  private refreshActive(ownerKey: string): void {
-    if (this.activeKey !== ownerKey) return;
-    // 光标已离开：保留快照供重新进入时恢复，但不再推给浮窗，避免迟到的渲染结果把它重新拉起
-    if (!this.insideBlock) return;
-    const snapshot = this.registry.get(ownerKey);
-    if (!snapshot) return;
-    this.setActive(toFloatingRef(snapshot, blockTitle(snapshot.sourcePath, snapshot.lineStart)));
-    this.syncErrorHighlight(snapshot);
-  }
-
-  private setActive(ref: FloatingBlockRef): void {
-    if (sameFloatingRef(this.activeRef, ref)) return;
-    this.activeRef = ref;
-    this.activeKey = ref.ownerKey;
-    this.publisher.push(ref, false);
-    this.publisher.notify(ref);
-  }
-
-  private enterActive(ref: FloatingBlockRef): void {
-    this.activeRef = ref;
-    this.activeKey = ref.ownerKey;
-    this.insideBlock = true;
-    this.publisher.push(ref, true);
-    this.publisher.notify(ref);
-  }
-
-  /** 光标离开块：清除关闭抑制与错误行高亮，并通知浮窗隐藏；重新进入会再次显示 */
-  private leaveActive(): void {
-    this.errorHighlighter.clear();
-    // 清空对外活动块：浮窗 resync 时不会把已关闭的块重新绑回
-    this.activeRef = null;
-    if (!this.insideBlock) return;
-    this.insideBlock = false;
-    const floating: FloatingApi | undefined = this.deps?.floating;
-    if (!this.activeKey || !floating?.onBlockLeave) return;
-    try {
-      floating.onBlockLeave(this.activeKey);
-    } catch {
-      // 浮窗异常不得影响内联渲染
-    }
-  }
-
-  private syncErrorHighlight(snapshot: BlockSnapshot | null): void {
-    if (!this.insideBlock || !this.activeEditor || !snapshot) {
-      this.errorHighlighter.clear();
+    if (this.gate.isBlocked()) {
+      this.gate.defer('notify', ownerKey, () => this.sync.notify(ownerKey));
+      log('ime:defer', { action: 'notify', owner: ownerTag(ownerKey), phase: snapshot.phase });
       return;
     }
-    this.errorHighlighter.show(this.activeEditor, snapshot);
-  }
-
-  private syncEditor(editor: Editor, path: string): void {
-    this.activeEditor = editor;
-    watchEditor(this.editorWatch, editor, path, () => {
-      this.handleEditorChange(editor, this.editorWatch.paths.get(editor));
-    });
-    const text = editor.getValue();
-    const line = editor.getCursor().line;
-
-    const blocks = /plantuml|puml/i.test(text) ? findPlantumlBlocks(text) : [];
-    // 子视图只做光标/源码书签；是否渲染由下面的 edit 触发统一判定
-    const sourceByKey = new Map<string, string>();
-    for (const block of blocks) sourceByKey.set(toOwnerKey(path, block.startLine), block.source);
-    for (const child of this.childrenForPath(path)) {
-      child.syncCursor(line, sourceByKey.get(child.ownerKey));
-    }
-    if (blocks.length === 0) {
-      this.leaveActive();
-      return;
-    }
-
-    const hit = findBlockAtLine(blocks, line);
-    if (!hit) {
-      this.leaveActive();
-      return;
-    }
-
-    const ownerKey = toOwnerKey(path, hit.startLine);
-    // 该块仍有内联子视图：说明处于渲染态（非源码编辑），点击/停留都不应弹出浮窗
-    if ((this.children.get(ownerKey)?.size ?? 0) > 0) {
-      this.leaveActive();
-      return;
-    }
-    // 块 A → 块 B 直接跳转时也要先发出 A 的离开信号（隐藏 A）再显示 B
-    if (this.insideBlock && this.activeKey !== ownerKey) this.leaveActive();
-    const entered = !this.insideBlock || this.activeKey !== ownerKey;
-    if (!hit.source.trim()) { // 整段删空：作废在飞请求与旧快照，直接以空状态推进浮窗
-      this.applyEmpty(ownerKey, this.registry.ensure(ownerKey, path, hit.source, hit.startLine), '');
-    }
-    const snapshot = this.registry.get(ownerKey);
-    const ref: FloatingBlockRef = snapshot
-      ? toFloatingRef(snapshot, blockTitle(path, snapshot.lineStart))
-      : {
-        ownerKey, sourcePath: path, svg: null, source: hit.source,
-        title: blockTitle(path, hit.startLine), state: hit.source.trim() ? 'rendering' : 'empty',
-      };
-    if (entered) this.enterActive(ref);
-    else this.setActive(ref);
-    this.syncErrorHighlight(snapshot ?? null);
-
-    // 源码变化，或上一次块外保存取消了首渲（idle 且无图）时才走 edit 触发
-    const needsRender = !snapshot || snapshot.source !== hit.source
-      || (snapshot.svg === null && snapshot.phase === 'idle');
-    if (hit.source.trim() && needsRender) {
-      this.schedule(ownerKey, path, hit.source, hit.startLine, 'edit');
-    }
+    this.sync.notify(ownerKey);
   }
 
   /** 键是否仍有子视图、防抖或在飞请求；迁移快照时避免抢占 */
@@ -488,13 +495,5 @@ export class ProcessorRuntime {
     return (this.children.get(ownerKey)?.size ?? 0) > 0
       || this.debouncer.hasPending(ownerKey)
       || this.aborts.has(ownerKey);
-  }
-
-  private childrenForPath(path: string): RenderedBlock[] {
-    const result: RenderedBlock[] = [];
-    for (const set of this.children.values()) {
-      for (const child of set) if (child.sourcePath === path) result.push(child);
-    }
-    return result;
   }
 }

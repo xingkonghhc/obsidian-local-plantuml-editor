@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 实现单个代码块的 MarkdownRenderChild 与 plantuml/puml 共用处理器工厂。
+ * @responsibility 实现单个代码块的 MarkdownRenderChild 与 plantuml/puml 共用处理器工厂，并在组合输入期间延迟挂载。
  */
 
 import { MarkdownRenderChild } from 'obsidian';
@@ -11,6 +11,7 @@ import type { MarkdownPostProcessorContext, MarkdownSectionInformation } from 'o
 import type { Renderer } from '../types';
 import { openDiagramMenu } from '../export/menu';
 import { openViewer } from '../ui/viewer';
+import { debug, log } from '../diagnostics/logger';
 import { InlineView } from './inline';
 import {
   ProcessorRuntime,
@@ -18,6 +19,8 @@ import {
   type RenderedBlock,
 } from './processor-runtime';
 import { hasSvgForSource, toOwnerKey, type BlockSnapshot } from './state';
+import type { MountResolution } from './mount-resolution';
+import { ownerTag } from './log-tag';
 
 const LIVE_PREVIEW_SELECTOR = '.markdown-source-view, .cm-editor';
 
@@ -64,52 +67,18 @@ class PlantumlBlockChild extends MarkdownRenderChild implements RenderedBlock {
 
   override onload(): void {
     if (this.disposed) return;
-    const deps = this.runtime.deps;
-    if (!deps) {
+    if (!this.runtime.deps) {
       renderUnavailable(this.containerEl);
       return;
     }
-
-    // 挂载只呈现：先认领/迁移快照，再用已对应当前源码的图同帧上屏
-    const resolution = this.runtime.resolveMount(
-      this.ownerKey,
-      this.sourcePath,
-      this.source,
-      this.lineStart,
-    );
-    let snapshot = resolution.snapshot;
-    if (!hasSvgForSource(snapshot, this.source)) {
-      const peeked = this.source.trim() ? peekSvg(deps.renderer, this.source) : null;
-      if (peeked) snapshot = this.runtime.adoptSvg(resolution, peeked);
-    }
-
-    const title = blockTitle(this.sourcePath, this.lineStart);
-    this.view = new InlineView({
-      container: this.containerEl,
-      ownerKey: this.ownerKey,
-      title,
-      onOpenViewer: (svg) => {
-        const input = { title, ownerKey: this.ownerKey };
-        // 已注册查看器优先；未注入时回落到 ui/viewer 的单实例门面
-        if (deps.openViewer) deps.openViewer(svg, input);
-        else openViewer(svg, input);
-      },
-      onContextMenu: (event, svg) => {
-        // 右键只负责复制菜单，不激活浮窗（阅读/预览下右键已渲染图不弹窗）
-        if (deps.openMenu) deps.openMenu(event, svg);
-        else openDiagramMenu(event, svg);
-      },
-      onRetry: () => this.runtime.refresh(this.ownerKey),
-    });
-    this.view.render(snapshot);
+    // 先登记 child：组合期间到达的 notify 会入队，flush 时才能找到目标视图
     this.runtime.addChild(this.ownerKey, this);
-
-    // 挂载阶段不激活浮窗：仅记录光标位置；无当前源码图时走 mount 触发
-    this.cursorInside = this.livePreview
-      && this.runtime.isCursorInside(this.sourcePath, this.section);
-    if (!hasSvgForSource(snapshot, this.source)) {
-      this.runtime.schedule(this.ownerKey, this.sourcePath, this.source, this.lineStart, 'mount');
+    if (this.runtime.isCompositionBlocked()) {
+      // 组合窗口内不创建 InlineView，等 compositionend 后补挂载
+      this.runtime.deferBlockMount(this.ownerKey, () => this.mountNow());
+      return;
     }
+    this.mountNow();
   }
 
   override onunload(): void {
@@ -135,6 +104,92 @@ class PlantumlBlockChild extends MarkdownRenderChild implements RenderedBlock {
     if (!inside) {
       this.runtime.schedule(this.ownerKey, this.sourcePath, source, this.lineStart, 'leave');
     }
+  }
+
+  /** 真正的挂载：认领/迁移/克隆快照 → 采纳 peek → 建视图 → 必要时 mount 触发 */
+  private mountNow(): void {
+    if (this.disposed || this.view) return;
+    const deps = this.runtime.deps;
+    if (!deps) {
+      renderUnavailable(this.containerEl);
+      return;
+    }
+
+    const resolution = this.runtime.resolveMount(
+      this.ownerKey,
+      this.sourcePath,
+      this.source,
+      this.lineStart,
+    );
+    const svgBefore = resolution.snapshot.svg;
+    let snapshot = resolution.snapshot;
+    let peekHit = false;
+    if (!hasSvgForSource(snapshot, this.source)) {
+      const peeked = this.source.trim() ? peekSvg(deps.renderer, this.source) : null;
+      peekHit = peeked !== null;
+      if (peeked) snapshot = this.runtime.adoptSvg(resolution, peeked);
+    }
+
+    const title = blockTitle(this.sourcePath, this.lineStart);
+    this.view = new InlineView({
+      container: this.containerEl,
+      ownerKey: this.ownerKey,
+      title,
+      onOpenViewer: (svg) => {
+        const input = { title, ownerKey: this.ownerKey };
+        // 已注册查看器优先；未注入时回落到 ui/viewer 的单实例门面
+        if (deps.openViewer) deps.openViewer(svg, input);
+        else openViewer(svg, input);
+      },
+      onContextMenu: (event, svg) => {
+        // 右键只负责复制菜单，不激活浮窗（阅读/预览下右键已渲染图不弹窗）
+        if (deps.openMenu) deps.openMenu(event, svg);
+        else openDiagramMenu(event, svg);
+      },
+      onRetry: () => this.runtime.refresh(this.ownerKey),
+    });
+    this.view.render(snapshot);
+
+    // 挂载阶段不激活浮窗：仅记录光标位置；无当前源码图时走 mount 触发
+    this.cursorInside = this.livePreview
+      && this.runtime.isCursorInside(this.sourcePath, this.section);
+    const canSchedule = this.runtime.canScheduleMount(
+      this.ownerKey,
+      snapshot,
+      this.source,
+      peekHit,
+    );
+    this.logMount(resolution, snapshot, peekHit, svgBefore, canSchedule);
+    if (canSchedule) {
+      this.runtime.schedule(this.ownerKey, this.sourcePath, this.source, this.lineStart, 'mount');
+    }
+  }
+
+  /** 挂载诊断：动作、克隆/迁移来源、复用结果；只记录标识哈希，不写路径 */
+  private logMount(
+    resolution: MountResolution,
+    snapshot: BlockSnapshot,
+    peekHit: boolean,
+    svgBefore: string | null,
+    canSchedule: boolean,
+  ): void {
+    const owner = ownerTag(this.ownerKey);
+    if (resolution.action === 'migrate' || resolution.action === 'clone') {
+      const from = resolution.migratedFrom ?? resolution.clonedFrom ?? '';
+      log('block:remount', {
+        action: resolution.action,
+        owner,
+        from: ownerTag(from),
+        svgReused: hasSvgForSource(snapshot, this.source),
+        phase: snapshot.phase,
+      });
+    }
+    const reused = Boolean(snapshot.svg) && snapshot.svg === svgBefore;
+    const action = canSchedule
+      ? 'schedule'
+      : hasSvgForSource(snapshot, this.source) ? 'adopt' : peekHit ? 'peek-hit' : 'keep';
+    debug('block:mount', { owner, action, svgReused: reused });
+    if (reused) debug('block:cache-reuse', { owner, cacheReuse: 'snapshot' });
   }
 }
 

@@ -26,6 +26,8 @@ export interface PlantumlFence {
   startLine: number;
   endLine: number;
   language: PlantumlFenceLanguage;
+  /** 是否有真正的闭合围栏行；false 表示延伸到文末 */
+  closed: boolean;
 }
 
 /** 别名声明：name 为图形元素名，alias 为后续引用使用的短名 */
@@ -39,11 +41,26 @@ export interface DiagramAlias {
  * 兼容反引号与波浪号围栏、未闭合围栏；其他语言（js、mermaid 等）不会返回。
  */
 export function findPlantumlFences(text: string): PlantumlFence[] {
-  return findPlantumlBlocks(text).map((block) => ({
+  return findPlantumlBlocks(text).map((block) => withClosed({
     startLine: block.startLine,
     endLine: block.endLine,
     language: block.lang === 'puml' ? 'puml' : 'plantuml',
-  }));
+  }, block.closed));
+}
+
+/**
+ * closed 作为只读派生字段非枚举挂载：
+ * 旧调用方用深比较锁定围栏快照时不会因新增字段失败，读取 fence.closed 仍可正常工作。
+ */
+function withClosed(fence: Omit<PlantumlFence, 'closed'>, closed: boolean): PlantumlFence {
+  const result = fence as PlantumlFence;
+  Object.defineProperty(result, 'closed', {
+    value: closed,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  return result;
 }
 
 /** 闭合围栏行只有围栏符号与空白；补全与缩进共用同一判定 */
@@ -70,6 +87,23 @@ const START_PATTERN = /^\s*@start([A-Za-z0-9_]+)/i;
 
 /** @endXXX 行；正文扫描到此结束，避免把同块后续内容误判成当前图 */
 const END_PATTERN = /^\s*@end/i;
+
+/**
+ * 块内最后一个 @end... 行的相对行号（0 基，相对块内容）；没有返回 -1。
+ * 复用 maskBlockLines，注释与字符串中的 @end 不计入边界。
+ */
+export function findLastEndLine(blockText: string): number {
+  const lines = maskBlockLines(blockText);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (END_PATTERN.test(lines[index])) return index;
+  }
+  return -1;
+}
+
+/** 光标是否在最后一个 @end... 之后；@end 行本身不算 afterEnd，无 @end 时恒为 false */
+export function isAfterEnd(cursorLineInBlock: number, lastEndLine: number): boolean {
+  return lastEndLine >= 0 && cursorLineInBlock > lastEndLine;
+}
 
 /** 用例声明行：`usecase X`、`use case X` 或圆括号写法 `(X)` */
 const USECASE_PATTERN = /^\s*(?:usecase|use\s+case)\b/iu;

@@ -70,6 +70,9 @@ export const errorHighlightExtension: Extension = errorLineField;
 /** 已注入扩展的视图；重复 dispatch appendConfig 会产生重复 StateField */
 const injectedViews = new WeakSet<EditorView>();
 
+/** 已派发的错误行；同一行重复 show 不再 dispatch，减少编辑器事务 */
+const appliedLines = new WeakMap<EditorView, number>();
+
 /** 需要高亮的活动块快照（只取最小字段，避免与状态机耦合） */
 export interface ErrorHighlightTarget {
   ownerKey: string;
@@ -106,7 +109,10 @@ function applyLine(editor: Editor, line: number): boolean {
       view.dispatch({ effects: StateEffect.appendConfig.of(errorHighlightExtension) });
       injectedViews.add(view);
     }
+    // 行号未变：装饰已由 CodeMirror 随文档变化映射，无需再派发事务
+    if (appliedLines.get(view) === line) return true;
     view.dispatch({ effects: setErrorLine.of(line) });
+    appliedLines.set(view, line);
     return true;
   } catch {
     return false;
@@ -117,6 +123,8 @@ function applyLine(editor: Editor, line: number): boolean {
 export function clearErrorLine(editor: Editor | null | undefined): void {
   const view = getEditorView(editor);
   if (!view || !injectedViews.has(view)) return;
+  if (!appliedLines.has(view)) return;
+  appliedLines.delete(view);
   try {
     view.dispatch({ effects: setErrorLine.of(null) });
   } catch {
@@ -179,8 +187,16 @@ export function resolveErrorFileLine(
 export class ErrorLineHighlighter {
   private last: { editor: Editor; ownerKey: string } | null = null;
 
-  /** 同步一次高亮：非错误态、无行号或无法映射时清除 */
-  show(editor: Editor | null | undefined, target: ErrorHighlightTarget): void {
+  /**
+   * 同步一次高亮：非错误态、无行号或无法映射时清除。
+   * 组合期间 isBlocked 为真时只保留旧状态、不派发事务；flush 后由编辑器同步重算。
+   */
+  show(
+    editor: Editor | null | undefined,
+    target: ErrorHighlightTarget,
+    isBlocked?: () => boolean,
+  ): void {
+    if (isBlocked?.()) return;
     const relative = target.error?.line;
     if (!editor || target.phase !== 'error' || typeof relative !== 'number') {
       this.clear();
@@ -199,7 +215,8 @@ export class ErrorLineHighlighter {
   }
 
   /** 清除当前高亮；切换块、渲染成功、光标离开与卸载时调用 */
-  clear(): void {
+  clear(isBlocked?: () => boolean): void {
+    if (isBlocked?.()) return;
     const last = this.last;
     if (!last) return;
     this.last = null;

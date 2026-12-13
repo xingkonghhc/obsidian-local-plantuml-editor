@@ -7,7 +7,7 @@
  */
 
 import path from 'node:path';
-import { Plugin } from 'obsidian';
+import { Notice, Plugin } from 'obsidian';
 import { DEFAULT_SETTINGS, type PlantumlSettings, type PreviewMode, type Renderer } from './src/types';
 import { createDiskCache } from './src/render/disk-cache';
 import { createRenderer } from './src/render/index';
@@ -21,6 +21,10 @@ import { registerExport } from './src/export/clipboard';
 import { openDiagramMenu } from './src/export/menu';
 import { registerEditorFeatures } from './src/editor/registry';
 import { normalizeEditorSettings } from './src/editor/shared/types';
+import { disposeComposition } from './src/editor/composition';
+import { clear as clearLog, configure as configureLogger, flush as flushLogger, getLogFilePath } from './src/diagnostics/logger';
+import { normalizeDiagnosticsSettings } from './src/diagnostics/settings';
+import { openLogFile } from './src/settings/diagnostics-log';
 
 
 /** PlantUML Local Editor 插件入口；main.ts 只做装配，不承载业务逻辑 */
@@ -37,6 +41,8 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
 
   override async onload(): Promise<void> {
     await this.loadSettings();
+    // 诊断日志必须先就绪，后续编辑器功能与渲染路径的日志才有落点。
+    this.configureDiagnostics();
 
     // 1. 进程启动器、时钟与文件探测：生产实现；测试注入替身后无需真实 Java
     const runner = new NodeProcessRunner();
@@ -65,6 +71,9 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
         this.floating?.refresh();
         if (next.previewMode !== prev.previewMode) this.emitPreviewMode(next.previewMode);
       },
+      onDiagnosticsChange: (next) => {
+        this.configureDiagnostics(next);
+      },
     });
 
     // 5. 查看器与浮窗：浮窗依赖 getter 读取最新模式，模式订阅由本类扇出
@@ -86,11 +95,30 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
 
     // 7. 导出能力：无常驻资源，只登记装配契约
     registerExport(this);
+
+    // 8. 诊断日志命令：与设置页按钮共用同一套文件打开/清空逻辑
+    this.addCommand({
+      id: 'open-diagnostics-log',
+      name: '打开诊断日志',
+      callback: () => {
+        void openLogFile(getLogFilePath());
+      },
+    });
+    this.addCommand({
+      id: 'clear-diagnostics-log',
+      name: '清空诊断日志',
+      callback: () => {
+        clearLog();
+        new Notice('诊断日志已清空。');
+      },
+    });
   }
 
   override onunload(): void {
     // 先释放 UI（浮窗持有 DOM、手势与菜单监听），再关闭渲染进程；
     // processor 的防抖定时器与事件监听由 plugin.register 的撤销回调按注册顺序清理。
+    disposeComposition();
+    flushLogger();
     this.floating?.destroy();
     this.floating = null;
     this.previewModeListeners.clear();
@@ -98,6 +126,16 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     const renderer = this.renderer;
     this.renderer = null;
     if (renderer) void renderer.dispose();
+  }
+
+  /** 按当前设置重配日志单例；目录固定在插件目录下的 logs 子目录 */
+  private configureDiagnostics(settings: PlantumlSettings = this.settings): void {
+    const dir = this.manifest.dir ? path.join(this.manifest.dir, 'logs') : '';
+    configureLogger({
+      dir,
+      enabled: settings.diagnostics.enabled,
+      verbose: settings.diagnostics.verbose,
+    });
   }
 
   /** 订阅预览模式变化；返回取消订阅函数（供浮窗注册时持有） */
@@ -134,6 +172,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
       previewMode: source.previewMode === 'native' ? 'native' : 'floating',
       editor: normalizeEditorSettings(stored),
+      diagnostics: normalizeDiagnosticsSettings(source.diagnostics),
     };
   }
 

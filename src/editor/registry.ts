@@ -9,14 +9,17 @@
 import { Compartment, type Extension, type StateEffect } from '@codemirror/state';
 import type { Plugin } from 'obsidian';
 import { completionFeature } from './completion/index';
+import { compositionExtension } from './composition';
 import { highlightFeature } from './highlight/index';
 import { indentFeature } from './indent/index';
 import type { EditorSettings } from './shared/types';
 
 // 全仓库只有本模块创建 Compartment、调用 registerEditorExtension 与遍历编辑器。
 
+export { compositionFeature } from './composition';
+
 /** feature 身份；新增成员属于契约变更，需同步架构文档 */
-export type EditorFeatureId = 'highlight' | 'completion' | 'indent';
+export type EditorFeatureId = 'highlight' | 'completion' | 'indent' | 'composition';
 
 /** feature 运行期上下文；settings 是当前快照，getSettings 永远读取最新设置 */
 export interface EditorFeatureContext {
@@ -75,6 +78,8 @@ interface PluginEntry {
   handles: Map<EditorFeatureId, FeatureHandle>;
   disposeRegistered: boolean;
   disposed: boolean;
+  /** 组合输入扩展是否已随首次注册挂载；它始终启用且不参与重配 */
+  compositionRegistered: boolean;
   registry: EditorFeatureRegistry;
 }
 
@@ -172,8 +177,15 @@ function dispatchEffects(plugin: Plugin, effects: readonly StateEffect<unknown>[
   });
 }
 
-/** 把新增 feature 的 Compartment 一次性交给宿主；缺失 registerEditorExtension 时降级 */
-function registerCompartments(plugin: Plugin, handles: readonly FeatureHandle[]): void {
+/**
+ * 把新增 feature 的 Compartment 一次性交给宿主；缺失 registerEditorExtension 时降级。
+ * 组合输入扩展不占用 Compartment：始终启用，且不需要随设置重配。
+ */
+function registerCompartments(
+  plugin: Plugin,
+  handles: readonly FeatureHandle[],
+  includeComposition: boolean,
+): void {
   if (handles.length === 0) return;
   const host = plugin as Plugin & {
     registerEditorExtension?: (extension: Extension) => void;
@@ -181,7 +193,9 @@ function registerCompartments(plugin: Plugin, handles: readonly FeatureHandle[])
   if (!host.registerEditorExtension) return;
 
   try {
-    host.registerEditorExtension(handles.map((handle) => handle.compartment.of(handle.initial)));
+    const extensions: Extension[] = handles.map((handle) => handle.compartment.of(handle.initial));
+    if (includeComposition) extensions.push(compositionExtension);
+    host.registerEditorExtension(extensions);
   } catch (error) {
     console.warn(`[plantuml] 注册编辑器扩展失败：${error instanceof Error ? error.message : String(error)}`);
   }
@@ -260,6 +274,7 @@ export function registerEditorFeatures(
       handles: new Map<EditorFeatureId, FeatureHandle>(),
       disposeRegistered: false,
       disposed: false,
+      compositionRegistered: false,
     } as PluginEntry;
     created.registry = createRegistry(plugin, created);
     entries.set(plugin, created);
@@ -279,7 +294,9 @@ export function registerEditorFeatures(
     added.push(handle);
   }
 
-  registerCompartments(plugin, added);
+  const includeComposition = !entry.compositionRegistered && added.length > 0;
+  registerCompartments(plugin, added, includeComposition);
+  if (includeComposition) entry.compositionRegistered = true;
   registerDispose(plugin, entry);
   return entry.registry;
 }

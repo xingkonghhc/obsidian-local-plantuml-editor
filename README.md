@@ -46,7 +46,11 @@ Inside `plantuml` and `puml` fences, eight token classes are colored: keywords, 
 
 Completion appears only inside `plantuml` / `puml` fences: the fence lines themselves, other code blocks, and the text around them never show candidates. On a content line it suggests keywords, types and common snippets, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type. By default they appear as you type and can also be summoned with Ctrl+Space; set the trigger to Ctrl+Space only for a quieter editor.
 
+Auto-popup also stops at the diagram body: it fires only inside a fenced block that has a closing fence and only while the cursor has not moved past the last `@end...` line. Past `@enduml`, and in a block whose fence is never closed, typing does not open the list; Ctrl+Space still does.
+
 补全只在 `plantuml` / `puml` 代码块内出现：开闭围栏行、其他语言的代码块以及代码块之外的正文都不会弹出候选。在内容行补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，默认随输入自动弹出，也可按 Ctrl+Space 手动触发；把触发方式改为「仅 Ctrl+Space」后，只在按键时出现候选。
+
+自动弹出还以图体为界：只在围栏已闭合、且光标尚未越过最后一个 `@end...` 行时生效。越过 `@enduml` 之后、以及围栏一直未闭合的代码块，输入时不再自动弹出；Ctrl+Space 手动触发仍然可用。
 
 #### 类图成员行 · Class member lines
 
@@ -82,9 +86,9 @@ A failed render becomes an error card with the line number, the reason, and the 
 
 ![插件设置页 / plugin settings page](assets/screens/settings.svg)
 
-Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, the syntax highlighting and completion switches, and the completion trigger mode all apply immediately and save automatically.
+Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, the syntax highlighting and completion switches, the completion trigger mode, and the diagnostics controls all apply immediately and save automatically.
 
-用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、语法高亮与代码补全两个开关，以及补全触发方式即时生效、自动保存。
+用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、语法高亮与代码补全两个开关、补全触发方式以及诊断日志设置都即时生效、自动保存。
 
 ## 编辑与渲染时机 · When rendering runs
 
@@ -92,6 +96,7 @@ Rendering follows the cursor, not every key press in the note:
 
 - **First open, once per block.** The first time a block appears in a session it renders once. Scrolling, relayout, or opening the same note again in that session reuses the result instead of rendering again.
 - **Edits outside the block are silent.** Typing elsewhere in the note never re-renders the diagram and never switches it to "not updated"; the image stays as it was.
+- **Typing between two diagrams stays silent.** When the source of two blocks has not changed, typing in the text between them re-renders neither block and adds no “not updated” badge, even if Obsidian re-lays out or re-mounts both blocks.
 - **Edits inside the block.** Changing the block source while the cursor is inside renders after 500 ms of idle time (300 ms in native mode) and keeps the previous image visible meanwhile.
 - **Leaving the block** keeps the last image; if the source changed while you were inside, one final render updates it.
 - **PDF export** prefers the already-rendered result — from memory, and from disk when the export runs in a separate window — so a diagram you have already seen prints as an image. A block that has never been rendered on this machine may need to be viewed once first; export never waits for the JVM.
@@ -100,9 +105,56 @@ Rendering follows the cursor, not every key press in the note:
 
 - **首次打开，每块一次。** 一个代码块在会话中第一次出现时渲染一次；之后滚动、重排或重新打开同一篇笔记都复用已有结果，不重复渲染。
 - **块外编辑不打扰。** 在笔记其他地方输入不会触发重渲染，也不会把图变成「未更新」；图保持原样。
+- **两块之间输入不重渲染。** 在两个代码块之间输入时，只要两个块的源码没变，就不会重新渲染，也不会出现「未更新」角标；Obsidian 重排或重挂载这两个块时同样复用原图。
 - **块内编辑。** 光标在块内修改源码时，停止输入 500ms 后渲染（原生模式 300ms），期间继续显示上一版图。
 - **光标离开块**保留当前图；如果块内源码有改动，离开时补一次最终渲染。
 - **PDF 导出**优先复用已渲染的结果（内存缓存；导出在独立窗口进行时用磁盘缓存），已看过的图会直接以图片印出。从未在本机渲染过的块可能需要先查看一次；导出不会等待 JVM。
+
+## 输入法、诊断与排查 · IME, diagnostics, and troubleshooting
+
+### 输入法组合期间 · While an IME is composing
+
+While an IME candidate window is open, the plugin pauses rendering and completion: it starts no new JVM render, refreshes neither the inline nor the floating diagram, does not rebuild a block's DOM, opens no completion list, and does not let member-line indentation consume Enter. When composition ends it resumes once, in a fixed order (mount, refresh the visible diagram, sync the editor), so a burst of typing costs at most one render per block.
+
+输入法候选框打开期间，插件会暂停渲染与补全：不发起新的 JVM 渲染，不刷新内联图或浮窗，不重建代码块 DOM，不弹出补全列表，Enter 也不会被成员行缩进消费。组合结束后按「挂载 → 刷新可见图 → 同步编辑器」的顺序补做一次，因此一段连续输入对每个代码块最多只产生一次渲染。
+
+### 诊断日志 · Diagnostics log
+
+Diagnostics are on by default. The plugin writes one JSON object per line (JSONL) for key IME, completion, and render events — block remounts, deferred work, flushes, accepted completions — to `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log`, and rotates the file at 2 MB while keeping `ime.log`, `ime.1.log`, and `ime.2.log`. Open or clear it from Settings → PlantUML Local Editor → 诊断, or with the 打开诊断日志 / 清空诊断日志 commands.
+
+Logs stay on your device and are never uploaded. They hold hashes, counts, booleans, enums, and timings; they do not contain note text, absolute paths, or jar and Java paths. The 「记录详细字段」 toggle (off by default) adds per-decision detail — composition start/end, completion probes and results, render scheduling and skips — including completion candidate labels, but still no note text.
+
+诊断日志默认开启，把关键 IME、补全与渲染事件（块重挂载、延迟动作、flush、已接受的补全）写成 JSONL，每行一个事件，路径为 `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log`。单文件达到 2MB 时轮转，保留 `ime.log`、`ime.1.log`、`ime.2.log` 三份；可在「设置 → PlantUML Local Editor → 诊断」中打开或清空，也可使用命令「打开诊断日志」「清空诊断日志」。
+
+日志只留在本机、不会上传：内容为哈希、计数、布尔值、枚举与耗时，不含笔记正文、绝对路径、jar 或 Java 路径。默认关闭的「记录详细字段」会补充组合起止、补全探测与结果、渲染调度与跳过等细节（含补全候选标签），但仍不含笔记正文。
+
+### 排查候选丢失 · Troubleshooting a lost candidate
+
+1. In 诊断, turn on 「记录详细字段」 and make sure 「启用诊断日志」 is on.
+2. Reproduce: put the cursor between two diagrams, open a Chinese IME, and keep typing until the candidate window would previously disappear.
+3. Open the log from the settings page or run 打开诊断日志, or copy the file from the path above; include `ime.1.log` / `ime.2.log` when present.
+4. If you work from the source repository, run the bundled analyzer to summarize the log:
+
+   ```bash
+   node analyze-diagnostics.mjs "/path/to/vault/.obsidian/plugins/plantuml-local-editor/logs/ime.log"
+   ```
+
+   It prints event counts, completion and render summaries, and the IME timeline. A `render:schedule` between `ime:start` and `ime:end`, or an `ime:start` without a matching `ime:end`, points at input the guard did not catch.
+5. Turn 「记录详细字段」 back off when you are done; detailed logging writes more and rotates sooner.
+
+中文步骤：
+
+1. 在「诊断」中打开「记录详细字段」，并确认「启用诊断日志」处于开启状态。
+2. 复现：把光标放在两个图之间的正文，打开中文输入法持续输入，直到候选框出现丢失。
+3. 在设置页点「打开日志」或运行命令「打开诊断日志」，也可以直接复制上面的日志文件；存在 `ime.1.log` / `ime.2.log` 时一并提供。
+4. 如果你使用源码仓库，可运行仓库自带的分析脚本汇总日志：
+
+   ```bash
+   node analyze-diagnostics.mjs "/path/to/vault/.obsidian/plugins/plantuml-local-editor/logs/ime.log"
+   ```
+
+   脚本会输出事件计数、补全与渲染摘要以及 IME 时间线。若 `ime:start` 与 `ime:end` 之间出现 `render:schedule`，或 `ime:start` 没有配对的 `ime:end`，说明这次输入没有被守卫拦住。
+5. 排查结束后关闭「记录详细字段」；详细日志写入更多、轮转更快。
 
 ## 快速上手 · Quick start
 
@@ -204,10 +256,13 @@ Bob --> Alice: Hi
 | 语法高亮 / Syntax highlighting | 开 / on | 为围栏内的 8 类 token 着色；关闭后立即移除全部装饰，已打开的编辑器无需重开。 |
 | 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数；关闭后不提供候选，Ctrl+Space 也不可用。 |
 | 补全触发方式 / Completion trigger | 自动弹出 + Ctrl+Space / Auto + Ctrl+Space | 补全开启时生效：「自动弹出 + Ctrl+Space」随输入弹出候选，也可按 Ctrl+Space；「仅 Ctrl+Space」只在按键时弹出。关闭补全时保留当前选择，但下拉不可操作。 |
+| 启用诊断日志 / Diagnostics | 开 / on | 把关键 IME、补全与渲染事件写入 `logs/ime.log`（JSONL）；关闭后不再写文件。 |
+| 记录详细字段 / Detailed log fields | 关 / off | 写入更细的调试字段（含补全候选标签）；仍不记录笔记正文、绝对路径与 jar/Java 路径。 |
+| 日志文件 / Log file | — | 显示当前路径，并提供「打开日志」「清空日志」；也可使用命令「打开诊断日志」「清空诊断日志」。 |
 
-Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch. Member-line indentation is not a switch either — it is always on.
+Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch. Member-line indentation is not a switch either — it is always on. Diagnostics settings also save automatically; the detail toggle changes only what is written to the log, not how diagrams render.
 
-语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。成员行回车缩进同样不是开关，始终启用。
+语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。成员行回车缩进同样不是开关，始终启用。诊断日志设置同样自动保存；「记录详细字段」只改变日志内容，不影响渲染。
 
 ## 兼容性与限制 · Compatibility and limits
 
@@ -225,6 +280,7 @@ The plugin is desktop-only and depends on Java; the list below covers the bounda
 - **不做语法校验 / No validation**：缺少 `end`、未知关键字等由 jar 的渲染结果报错，插件不提前标记。
 - **复制只进剪贴板 / Clipboard only**：不导出文件；PNG 最长边 8192 像素，超大图按比例缩小。
 - **会话内记忆 / Session-only layout**：浮窗的位置与尺寸只在当前 Obsidian 会话内保留，重启后回到默认值。
+- **诊断日志本地留存 / Diagnostics stay local**：默认开启、只写入插件目录下的 JSONL，不上传；可在设置页或命令中清空。
 - **远程引用例外 / Remote references**：插件不发网络请求，但源码中的 `!include https://...` 或远程图片仍可能由 PlantUML 或浏览器访问。
 
 ### 常见错误 · Common errors

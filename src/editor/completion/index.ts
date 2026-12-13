@@ -6,9 +6,18 @@
  * @responsibility 组装代码补全 feature 描述符、扩展工厂与旧 flat 补全设置兼容适配。
  */
 
-import { autocompletion } from '@codemirror/autocomplete';
+import {
+  autocompletion,
+  closeCompletion,
+  completionStatus,
+  currentCompletions,
+  pickedCompletion,
+} from '@codemirror/autocomplete';
 import type { CompletionSource } from '@codemirror/autocomplete';
-import type { Extension } from '@codemirror/state';
+import type { Extension, Transaction } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { debug, getLastCompletion, log } from '../../diagnostics/logger';
+import { isViewComposing } from '../composition';
 import { normalizeEditorSettings } from '../shared/types';
 import type { EditorFeature } from '../registry';
 import {
@@ -82,6 +91,86 @@ export function createPlantumlCompletionSource(
   return createCompletionSource(() => toCompletionRuntime(getSettings()));
 }
 
+/** 读取当前弹窗候选标签；只用于诊断字段 */
+function popupLabels(state: EditorView['state']): string[] {
+  return currentCompletions(state).map((option) => option.label);
+}
+
+/** 记录一次候选接受；只写位置与长度等诊断字段 */
+function logAccept(transaction: Transaction, view: EditorView): void {
+  const completion = transaction.annotation(pickedCompletion);
+  if (!completion) return;
+
+  let from = -1;
+  let to = -1;
+  let inserted = 0;
+  transaction.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (from >= 0) return;
+    from = fromA;
+    to = toA;
+    inserted = text.length;
+  });
+
+  log('completion:accept', {
+    accepted: true,
+    input: transaction.isUserEvent('input.complete') ? 'input.complete' : 'other',
+    from,
+    to,
+    inserted,
+    label: completion.label,
+    kind: completion.type ?? null,
+    composing: isViewComposing(view),
+  });
+}
+
+/**
+ * 补全弹窗诊断扩展：组合开始关闭弹窗，记录 open/close-on-compose 与候选接受。
+ * 弹窗本身仍由 autocompletion 管理，本扩展只做门禁与日志。
+ */
+function createCompletionPopupWatcher(): Extension {
+  const lastStatus = new WeakMap<EditorView, string | null>();
+  return [
+    EditorView.domEventHandlers({
+      compositionstart: (_event, view) => {
+        const current = popupLabels(view.state);
+        const ours = [...getLastCompletion()];
+        const status = completionStatus(view.state);
+        closeCompletion(view);
+        debug('completion:popup', {
+          action: 'close-on-compose',
+          status,
+          options: current.length,
+          current,
+          ours,
+          composing: true,
+          reason: 'compositionstart',
+        });
+        return false;
+      },
+    }),
+    EditorView.updateListener.of((update) => {
+      const status = completionStatus(update.state);
+      const previous = lastStatus.get(update.view) ?? null;
+      if (status !== previous) {
+        lastStatus.set(update.view, status);
+        if (status === 'active') {
+          const current = popupLabels(update.state);
+          debug('completion:popup', {
+            action: 'open',
+            status,
+            options: current.length,
+            current,
+            ours: [...getLastCompletion()],
+            composing: isViewComposing(update.view),
+            reason: 'completion-status',
+          });
+        }
+      }
+      for (const transaction of update.transactions) logAccept(transaction, update.view);
+    }),
+  ];
+}
+
 /**
  * 创建补全扩展。
  * activateOnTyping 固定为 true；「仅 Ctrl+Space」在补全源内按 context.explicit 判定，
@@ -90,10 +179,13 @@ export function createPlantumlCompletionSource(
 export function createPlantumlCompletionExtension(
   getSettings: () => unknown = () => DEFAULT_COMPLETION_SETTINGS,
 ): Extension {
-  return autocompletion({
-    override: [createPlantumlCompletionSource(getSettings)],
-    activateOnTyping: true,
-  });
+  return [
+    autocompletion({
+      override: [createPlantumlCompletionSource(getSettings)],
+      activateOnTyping: true,
+    }),
+    createCompletionPopupWatcher(),
+  ];
 }
 
 /** 代码补全 feature：只描述开关与扩展构造，不持有 Compartment */
