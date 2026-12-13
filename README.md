@@ -86,9 +86,9 @@ A failed render becomes an error card with the line number, the reason, and the 
 
 ![插件设置页 / plugin settings page](assets/screens/settings.svg)
 
-Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, the syntax highlighting and completion switches, the completion trigger mode, and the diagnostics controls all apply immediately and save automatically.
+Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, inline image alignment, the syntax highlighting and completion switches, the completion trigger mode, and the diagnostics controls all apply immediately and save automatically.
 
-用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、语法高亮与代码补全两个开关、补全触发方式以及诊断日志设置都即时生效、自动保存。
+用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、内联图对齐、语法高亮与代码补全两个开关、补全触发方式以及诊断日志设置都即时生效、自动保存。
 
 ## 编辑与渲染时机 · When rendering runs
 
@@ -99,6 +99,7 @@ Rendering follows the cursor, not every key press in the note:
 - **Typing between two diagrams stays silent.** When the source of two blocks has not changed, typing in the text between them re-renders neither block and adds no “not updated” badge, even if Obsidian re-lays out or re-mounts both blocks.
 - **Edits inside the block.** Changing the block source while the cursor is inside renders after 500 ms of idle time (300 ms in native mode) and keeps the previous image visible meanwhile.
 - **Leaving the block** keeps the last image; if the source changed while you were inside, one final render updates it.
+- **Alignment changes don't re-render.** Switching between left, center, and right in Settings only moves the inline image; it reuses the rendered result, so no JVM render or block refresh is triggered.
 - **PDF export** prefers the already-rendered result — from memory, and from disk when the export runs in a separate window — so a diagram you have already seen prints as an image. A block that has never been rendered on this machine may need to be viewed once first; export never waits for the JVM.
 
 渲染跟随光标，而不是笔记里的每一次按键：
@@ -108,6 +109,7 @@ Rendering follows the cursor, not every key press in the note:
 - **两块之间输入不重渲染。** 在两个代码块之间输入时，只要两个块的源码没变，就不会重新渲染，也不会出现「未更新」角标；Obsidian 重排或重挂载这两个块时同样复用原图。
 - **块内编辑。** 光标在块内修改源码时，停止输入 500ms 后渲染（原生模式 300ms），期间继续显示上一版图。
 - **光标离开块**保留当前图；如果块内源码有改动，离开时补一次最终渲染。
+- **调整对齐不重渲染。** 在设置中切换靠左、居中或靠右只移动内联图的位置，复用已渲染的结果，不会重新请求 JVM，也不刷新代码块。
 - **PDF 导出**优先复用已渲染的结果（内存缓存；导出在独立窗口进行时用磁盘缓存），已看过的图会直接以图片印出。从未在本机渲染过的块可能需要先查看一次；导出不会等待 JVM。
 
 ## 输入法、诊断与排查 · IME, diagnostics, and troubleshooting
@@ -253,6 +255,7 @@ Bob --> Alice: Hi
 | PlantUML jar 路径 / Jar path | 空 / empty | `plantuml.jar` 的完整路径；可含空格与中文，不需要引号。插件不下载 jar。 |
 | Java 可执行文件路径 / Java path | 空 / empty（使用 `PATH`） | 留空时调用系统 `java`；macOS 从 Dock 启动时 `PATH` 可能不含 JDK，建议填完整路径。 |
 | 预览模式 / Preview mode | 浮窗 / floating | 浮窗模式边写边看；原生模式在光标离开代码块后于内联位置出图。 |
+| 内联图对齐 / Inline image alignment | 靠左 / left | 阅读视图与实时预览中内联图的水平位置：「靠左」「居中」「靠右」。只影响内联图，浮窗与查看器不受影响。 |
 | 语法高亮 / Syntax highlighting | 开 / on | 为围栏内的 8 类 token 着色；关闭后立即移除全部装饰，已打开的编辑器无需重开。 |
 | 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数；关闭后不提供候选，Ctrl+Space 也不可用。 |
 | 补全触发方式 / Completion trigger | 自动弹出 + Ctrl+Space / Auto + Ctrl+Space | 补全开启时生效：「自动弹出 + Ctrl+Space」随输入弹出候选，也可按 Ctrl+Space；「仅 Ctrl+Space」只在按键时弹出。关闭补全时保留当前选择，但下拉不可操作。 |
@@ -260,9 +263,9 @@ Bob --> Alice: Hi
 | 记录详细字段 / Detailed log fields | 关 / off | 写入更细的调试字段（含补全候选标签）；仍不记录笔记正文、绝对路径与 jar/Java 路径。 |
 | 日志文件 / Log file | — | 显示当前路径，并提供「打开日志」「清空日志」；也可使用命令「打开诊断日志」「清空诊断日志」。 |
 
-Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch. Member-line indentation is not a switch either — it is always on. Diagnostics settings also save automatically; the detail toggle changes only what is written to the log, not how diagrams render.
+Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch. Member-line indentation is not a switch either — it is always on. Diagnostics settings also save automatically; the detail toggle changes only what is written to the log, not how diagrams render. Inline image alignment (left by default) also applies immediately and reuses the rendered result, so changing it never triggers a new render.
 
-语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。成员行回车缩进同样不是开关，始终启用。诊断日志设置同样自动保存；「记录详细字段」只改变日志内容，不影响渲染。
+语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。成员行回车缩进同样不是开关，始终启用。诊断日志设置同样自动保存；「记录详细字段」只改变日志内容，不影响渲染。内联图对齐（默认靠左）同样即时生效、无需重新渲染，只调整阅读视图与实时预览中的内联图位置。
 
 ## 兼容性与限制 · Compatibility and limits
 

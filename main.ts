@@ -25,6 +25,7 @@ import { disposeComposition } from './src/editor/composition';
 import { clear as clearLog, configure as configureLogger, flush as flushLogger, getLogFilePath } from './src/diagnostics/logger';
 import { normalizeDiagnosticsSettings } from './src/diagnostics/settings';
 import { openLogFile } from './src/settings/diagnostics-log';
+import { applyInlineAlign, clearInlineAlign, normalizeInlineAppearance } from './src/appearance/inline-align';
 
 
 /** PlantUML Local Editor 插件入口；main.ts 只做装配，不承载业务逻辑 */
@@ -41,6 +42,8 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
 
   override async onload(): Promise<void> {
     await this.loadSettings();
+    // 先把内联对齐写到 body，首屏渲染即有正确的左右 margin；变更由设置页回调即时刷新。
+    applyInlineAlign(document, this.settings.appearance.inlineAlign);
     // 诊断日志必须先就绪，后续编辑器功能与渲染路径的日志才有落点。
     this.configureDiagnostics();
 
@@ -73,6 +76,10 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       },
       onDiagnosticsChange: (next) => {
         this.configureDiagnostics(next);
+      },
+      // 外观只改 body 数据属性，不重启渲染器、不刷新已渲染块。
+      onAppearanceChange: (next) => {
+        applyInlineAlign(document, next.appearance.inlineAlign);
       },
     });
 
@@ -115,6 +122,8 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
   }
 
   override onunload(): void {
+    // 移除 body 上的外观属性，避免插件禁用后仍影响宿主页面的内联图布局。
+    clearInlineAlign(document);
     // 先释放 UI（浮窗持有 DOM、手势与菜单监听），再关闭渲染进程；
     // processor 的防抖定时器与事件监听由 plugin.register 的撤销回调按注册顺序清理。
     disposeComposition();
@@ -171,6 +180,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       jarPath: typeof source.jarPath === 'string' ? source.jarPath : DEFAULT_SETTINGS.jarPath,
       javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
       previewMode: source.previewMode === 'native' ? 'native' : 'floating',
+      appearance: normalizeInlineAppearance(source.appearance),
       editor: normalizeEditorSettings(stored),
       diagnostics: normalizeDiagnosticsSettings(source.diagnostics),
     };

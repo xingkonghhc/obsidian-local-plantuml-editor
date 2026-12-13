@@ -11,6 +11,7 @@ import type { EditorSettings } from './editor/shared/types';
 import { DEFAULT_EDITOR_SETTINGS } from './editor/shared/types';
 import type { DiagnosticsSettings } from './diagnostics/settings';
 import { DEFAULT_DIAGNOSTICS_SETTINGS } from './diagnostics/settings';
+import { DEFAULT_INLINE_APPEARANCE, type InlineImageAlign } from './appearance/inline-align';
 
 // ---------------------------------------------------------------------------
 // 设置
@@ -18,6 +19,12 @@ import { DEFAULT_DIAGNOSTICS_SETTINGS } from './diagnostics/settings';
 
 /** 预览模式：浮窗（光标在块内时边写边看）或原生（光标离开后内联出图） */
 export type PreviewMode = 'floating' | 'native';
+
+/** 外观设置；当前仅包含内联图对齐，浮窗与查看器不受影响 */
+export interface AppearanceSettings {
+  /** 内联图水平对齐，默认 'left' */
+  inlineAlign: InlineImageAlign;
+}
 
 /** 插件设置模型（持久化到 Obsidian 的 data.json） */
 export interface PlantumlSettings {
@@ -27,6 +34,8 @@ export interface PlantumlSettings {
   javaPath: string;
   /** 预览模式，默认 'floating' */
   previewMode: PreviewMode;
+  /** 外观设置（内联图对齐）；旧数据缺失时补默认值 */
+  appearance: AppearanceSettings;
   /** 编辑器功能设置（语法高亮 / 代码补全）；唯一持久化真相 */
   editor: EditorSettings;
   /** 诊断日志设置；默认启用且只记录基础事件 */
@@ -38,6 +47,7 @@ export const DEFAULT_SETTINGS: PlantumlSettings = {
   jarPath: '',
   javaPath: '',
   previewMode: 'floating',
+  appearance: { ...DEFAULT_INLINE_APPEARANCE },
   editor: {
     highlight: { ...DEFAULT_EDITOR_SETTINGS.highlight },
     completion: { ...DEFAULT_EDITOR_SETTINGS.completion },

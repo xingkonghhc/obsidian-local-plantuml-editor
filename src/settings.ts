@@ -20,6 +20,7 @@ import { detectEnvironment } from './settings/probe';
 import { openLogFile } from './settings/diagnostics-log';
 import { clear as clearLog, getLogFilePath } from './diagnostics/logger';
 import { normalizeDiagnosticsSettings } from './diagnostics/settings';
+import { normalizeInlineAlign, normalizeInlineAppearance } from './appearance/inline-align';
 import {
   formatSize,
   renderDiagnostics,
@@ -52,6 +53,8 @@ export interface SettingsPageDeps {
   isDesktop?: boolean;
   /** 诊断日志开关变化回调；主程序据此重配日志单例 */
   onDiagnosticsChange?: (next: PlantumlSettings, prev: PlantumlSettings) => void;
+  /** 外观变化回调；主程序据此刷新 body 数据属性，不重建渲染器 */
+  onAppearanceChange?: (next: PlantumlSettings, prev: PlantumlSettings) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,6 +165,25 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
           });
       });
 
+    // C. 外观：只影响内联图，切换后即时生效且不触发重新渲染
+    new Setting(containerEl).setName('外观').setHeading();
+
+    new Setting(containerEl)
+      .setName('内联图对齐')
+      .setDesc('控制阅读/预览模式中内联图的水平位置；浮窗与查看器不受影响。')
+      .addDropdown((dropdown) => {
+        dropdown
+          .addOption('left', '靠左')
+          .addOption('center', '居中')
+          .addOption('right', '靠右')
+          .setValue(settings.appearance.inlineAlign)
+          .onChange((value) => {
+            void this.commit((current) => ({
+              appearance: { ...current.appearance, inlineAlign: normalizeInlineAlign(value) },
+            }));
+          });
+      });
+
     new Setting(containerEl).setName('编辑器').setHeading();
     this.addToggle(
       containerEl,
@@ -209,7 +231,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
         dropdown.setDisabled?.(!settings.editor.completion.enabled);
       });
 
-    // C. 诊断
+    // D. 诊断
     new Setting(containerEl).setName('诊断').setHeading();
 
     this.addToggle(
@@ -323,6 +345,11 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
       || previous.diagnostics.verbose !== next.diagnostics.verbose) {
       this.deps.onDiagnosticsChange?.(next, previous);
     }
+
+    // 外观变化只刷新 body 数据属性，不触发重新渲染。
+    if (previous.appearance.inlineAlign !== next.appearance.inlineAlign) {
+      this.deps.onAppearanceChange?.(next, previous);
+    }
   }
 
   private async persist(): Promise<void> {
@@ -421,6 +448,7 @@ function readSettings(raw: unknown): PlantumlSettings {
     jarPath: typeof source.jarPath === 'string' ? source.jarPath : DEFAULT_SETTINGS.jarPath,
     javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
     previewMode: toPreviewMode(source.previewMode),
+    appearance: normalizeInlineAppearance(source.appearance),
     editor: normalizeEditorSettings(raw),
     diagnostics: normalizeDiagnosticsSettings((source as { diagnostics?: unknown }).diagnostics),
   });
@@ -432,6 +460,7 @@ function normalizeSettings(settings: PlantumlSettings): PlantumlSettings {
     jarPath: settings.jarPath.trim(),
     javaPath: settings.javaPath.trim(),
     previewMode: toPreviewMode(settings.previewMode),
+    appearance: normalizeInlineAppearance(settings.appearance),
     editor: normalizeEditorSettings(settings),
     diagnostics: normalizeDiagnosticsSettings(settings.diagnostics),
   };
@@ -446,6 +475,7 @@ function sameSettings(left: PlantumlSettings, right: PlantumlSettings): boolean 
   return left.jarPath === right.jarPath
     && left.javaPath === right.javaPath
     && left.previewMode === right.previewMode
+    && left.appearance.inlineAlign === right.appearance.inlineAlign
     && left.diagnostics.enabled === right.diagnostics.enabled
     && left.diagnostics.verbose === right.diagnostics.verbose
     && editorSettingsEqual(left.editor, right.editor);

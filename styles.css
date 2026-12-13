@@ -32,12 +32,31 @@
   /* 错误卡或「旧图 + 错误条」的容器 */
 }
 
-/* 内联图本体：限制在正文宽度内，避免撑破阅读视图 */
+/* 内联图本体：限制在正文宽度内，避免撑破阅读视图；左右外边距由 body 上的对齐属性统一注入 */
 .plantuml-render-image {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 0 auto;
+  margin-top: 0;
+  margin-bottom: 0;
+  margin-left: var(--plantuml-inline-margin-left, 0);
+  margin-right: var(--plantuml-inline-margin-right, auto);
+}
+
+/* 内联图对齐：只切换 CSS 变量，浮窗与查看器的图片不引用这些变量，视觉互不影响 */
+body[data-plantuml-inline-align='left'] {
+  --plantuml-inline-margin-left: 0;
+  --plantuml-inline-margin-right: auto;
+}
+
+body[data-plantuml-inline-align='center'] {
+  --plantuml-inline-margin-left: auto;
+  --plantuml-inline-margin-right: auto;
+}
+
+body[data-plantuml-inline-align='right'] {
+  --plantuml-inline-margin-left: auto;
+  --plantuml-inline-margin-right: 0;
 }
 
 /* 渲染中 / 空态 / 未配置时的文字提示 */
