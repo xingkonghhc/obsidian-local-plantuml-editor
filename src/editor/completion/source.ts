@@ -14,6 +14,7 @@ import type {
   CompletionSource,
 } from '@codemirror/autocomplete';
 import { extractAliases } from '../shared/fences';
+import { isClassMemberLine } from '../shared/member';
 import {
   completionBoost,
   DIRECTIVE_ITEMS,
@@ -50,7 +51,7 @@ const AS_TAIL = /(?:^|[^\p{L}\p{N}_])as[ \t]+([\p{L}\p{N}_]*)$/u;
 
 /** 大小写不敏感的前缀匹配；空前缀返回全部 */
 function matchesPrefix(label: string, lowerQuery: string): boolean {
-  return lowerQuery === '' || label.toLowerCase().includes(lowerQuery);
+  return lowerQuery === '' || label.toLowerCase().startsWith(lowerQuery);
 }
 
 /** 词表项 → CodeMirror 候选；带 apply 的片段用 snippet() 插入占位符 */
@@ -151,6 +152,10 @@ export function createCompletionSource(
     const resolved = resolveCompletionContext(context.state.doc, context.pos);
     if (!resolved) return null;
     const { prefix, blockText, diagram } = resolved;
+
+    // 成员行（+ - # ~）不做自动弹出，避免 +name 命中 namespace 等通用候选；
+    // 显式 Ctrl+Space 仍放行，保留手动补全能力。
+    if (!context.explicit && isClassMemberLine(prefix)) return null;
 
     // 1. skinparam 后只补参数名
     const skinparam = SKINPARAM_TAIL.exec(prefix);

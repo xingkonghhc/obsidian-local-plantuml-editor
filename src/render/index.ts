@@ -6,8 +6,9 @@
  * @responsibility 组合缓存、串行队列与 JVM 会话，向 UI 暴露永不 reject 的 Renderer 门面。
  */
 
-import type { EnvReport, PlantumlSettings, ProcessRunner, RenderError, RenderOptions, RenderRequest, RenderResult, Renderer } from '../types';
+import type { DiagramFormat, EnvReport, PlantumlSettings, ProcessRunner, RenderError, RenderOptions, RenderRequest, RenderResult, Renderer } from '../types';
 import { cacheKey, createRenderCache, type RenderCache } from './cache';
+import type { DiskCache } from './disk-cache';
 import { createError, normalize } from './errors';
 import { normalizeDiagramSource } from './pipe-protocol';
 import { PlantumlJvmSession } from './process';
@@ -26,10 +27,20 @@ export interface RendererDeps {
   runner: ProcessRunner;
   clock: Clock;
   probe: FileProbe;
+  /** 同步磁盘缓存；缺省时 peek 只查内存索引 */
+  diskCache?: DiskCache;
 }
 
 /** 空配置：diagnose 读取 settings 抛错时的兜底 */
 const EMPTY_CONFIG: RenderConfig = { jarPath: '', javaPath: '' };
+
+/** 内存 peek 索引的条目上限：防止长时间编辑导致按源码无界增长 */
+const MEMORY_INDEX_LIMIT = 100;
+
+/** 内存 peek 索引 key：格式 + 归一化源码，与磁盘 key 的材料保持一致 */
+function indexKey(format: DiagramFormat, normalizedSource: string): string {
+  return `${format}\u0000${normalizedSource}`;
+}
 
 /** 把 jar 探测失败的原因转成可读 detail（不含用户源码） */
 function describeJarProblem(problem?: string): string | undefined {
@@ -59,6 +70,25 @@ export function createRenderer(
 ): Renderer {
   const queue: RenderQueue = createQueue();
   const cache: RenderCache = createRenderCache();
+  const diskCache = deps.diskCache;
+  /**
+   * 归一化源码 → SVG 的同步索引：挂载/导出路径不探测 jar、不算指纹，直接命中。
+   * 与 LRU 缓存互补：LRU 的 key 含 jar 指纹，peek 无法在同步路径复现。
+   */
+  const memoryIndex = new Map<string, string>();
+
+  /** 渲染成功与缓存命中都要同步落到内存索引与磁盘，保证 peek 可复用 */
+  const remember = (source: string, format: DiagramFormat, svg: string): void => {
+    if (!svg) return;
+    const key = indexKey(format, source);
+    memoryIndex.delete(key);
+    memoryIndex.set(key, svg);
+    if (memoryIndex.size > MEMORY_INDEX_LIMIT) {
+      const oldest = memoryIndex.keys().next();
+      if (!oldest.done) memoryIndex.delete(oldest.value);
+    }
+    diskCache?.setSync(source, format, svg);
+  };
 
   let session: PlantumlJvmSession | null = null;
   let sessionKey = '';
@@ -139,6 +169,7 @@ export function createRenderer(
       });
       const cached = cache.get(key);
       if (cached) {
+        remember(source, req.format, cached.svg);
         stage?.('cache-hit');
         stage?.('done');
         return {
@@ -163,6 +194,7 @@ export function createRenderer(
           const result = await active.render(source);
           if (result.status === 'ok') {
             cache.set(key, { svg: result.svg, seq: req.seq, createdAt: deps.clock.now() });
+            remember(source, req.format, result.svg);
           }
           return result;
         },
@@ -208,6 +240,8 @@ export function createRenderer(
     // 先让在飞请求跨代，再 kill 进程，保证结果是 cancelled:aborted
     queue.reset();
     cache.clear();
+    memoryIndex.clear();
+    diskCache?.clear();
     lastError = undefined;
     const active = session;
     session = null;
@@ -217,6 +251,23 @@ export function createRenderer(
 
   return {
     render,
+
+    peek(input: { source: string; format: DiagramFormat }): string | null {
+      try {
+        const source = normalizeDiagramSource(input.source);
+        if (!source) return null;
+        const key = indexKey(input.format, source);
+        const memory = memoryIndex.get(key);
+        if (memory) return memory;
+        const disk = diskCache?.getSync(source, input.format) ?? null;
+        // 磁盘命中回填内存：同一会话后续挂载不再触碰文件
+        if (disk) memoryIndex.set(key, disk);
+        return disk;
+      } catch {
+        // peek 是展示增强能力：任何异常都按未命中处理，不得影响挂载
+        return null;
+      }
+    },
 
     async warmup(): Promise<void> {
       if (disposed) return;
@@ -240,6 +291,8 @@ export function createRenderer(
 
     clearCache(): void {
       cache.clear();
+      memoryIndex.clear();
+      diskCache?.clear();
     },
 
     async diagnose(): Promise<EnvReport> {
@@ -287,6 +340,8 @@ export function createRenderer(
       disposed = true;
       queue.dispose();
       cache.clear();
+      // 只清内存：磁盘缓存留给下次加载复用，避免每次退出都丢图
+      memoryIndex.clear();
       const active = session;
       session = null;
       sessionKey = '';

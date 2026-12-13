@@ -8,6 +8,7 @@
 
 import { MarkdownRenderChild } from 'obsidian';
 import type { MarkdownPostProcessorContext, MarkdownSectionInformation } from 'obsidian';
+import type { Renderer } from '../types';
 import { openDiagramMenu } from '../export/menu';
 import { openViewer } from '../ui/viewer';
 import { InlineView } from './inline';
@@ -16,9 +17,16 @@ import {
   blockTitle,
   type RenderedBlock,
 } from './processor-runtime';
-import { toOwnerKey, type BlockSnapshot } from './state';
+import { hasSvgForSource, toOwnerKey, type BlockSnapshot } from './state';
 
 const LIVE_PREVIEW_SELECTOR = '.markdown-source-view, .cm-editor';
+
+/** 无 section 信息时的兜底键序号：保证同一文件多个块不撞键 */
+let fallbackIndex = 0;
+function nextFallbackIndex(): number {
+  fallbackIndex += 1;
+  return fallbackIndex;
+}
 
 /** 单个代码块的 MarkdownRenderChild：负责视图生命周期，不直接调用 renderer */
 class PlantumlBlockChild extends MarkdownRenderChild implements RenderedBlock {
@@ -62,12 +70,19 @@ class PlantumlBlockChild extends MarkdownRenderChild implements RenderedBlock {
       return;
     }
 
-    const snapshot = this.runtime.registry.ensure(
+    // 挂载只呈现：先认领/迁移快照，再用已对应当前源码的图同帧上屏
+    const resolution = this.runtime.resolveMount(
       this.ownerKey,
       this.sourcePath,
       this.source,
       this.lineStart,
     );
+    let snapshot = resolution.snapshot;
+    if (!hasSvgForSource(snapshot, this.source)) {
+      const peeked = this.source.trim() ? peekSvg(deps.renderer, this.source) : null;
+      if (peeked) snapshot = this.runtime.adoptSvg(resolution, peeked);
+    }
+
     const title = blockTitle(this.sourcePath, this.lineStart);
     this.view = new InlineView({
       container: this.containerEl,
@@ -89,10 +104,12 @@ class PlantumlBlockChild extends MarkdownRenderChild implements RenderedBlock {
     this.view.render(snapshot);
     this.runtime.addChild(this.ownerKey, this);
 
-    // 挂载阶段不激活浮窗：块处于渲染态，仅记录光标位置并照常调度内联渲染
+    // 挂载阶段不激活浮窗：仅记录光标位置；无当前源码图时走 mount 触发
     this.cursorInside = this.livePreview
       && this.runtime.isCursorInside(this.sourcePath, this.section);
-    this.runtime.schedule(this.ownerKey, this.sourcePath, this.source, this.lineStart);
+    if (!hasSvgForSource(snapshot, this.source)) {
+      this.runtime.schedule(this.ownerKey, this.sourcePath, this.source, this.lineStart, 'mount');
+    }
   }
 
   override onunload(): void {
@@ -109,14 +126,14 @@ class PlantumlBlockChild extends MarkdownRenderChild implements RenderedBlock {
     this.view?.render(snapshot);
   }
 
-  /** 光标进入/离开块；离开时补发一次渲染（当 Obsidian 未重建 child 时） */
-  syncCursor(line: number): void {
+  /** 光标进入/离开块；离开时用最新源码走 leave 触发（当 Obsidian 未重建 child 时） */
+  syncCursor(line: number, source = this.source): void {
     if (this.disposed || !this.section) return;
     const inside = line >= this.section.lineStart && line <= this.section.lineEnd;
     if (inside === this.cursorInside) return;
     this.cursorInside = inside;
     if (!inside) {
-      this.runtime.schedule(this.ownerKey, this.sourcePath, this.source, this.lineStart);
+      this.runtime.schedule(this.ownerKey, this.sourcePath, source, this.lineStart, 'leave');
     }
   }
 }
@@ -134,7 +151,7 @@ export function createCodeBlockHandler(
     const section = readSectionInfo(ctx, el);
     const ownerKey = section
       ? toOwnerKey(ctx.sourcePath, section.lineStart)
-      : toOwnerKey(ctx.sourcePath, 0, runtime.nextFallbackIndex());
+      : toOwnerKey(ctx.sourcePath, 0, nextFallbackIndex());
 
     ctx.addChild(new PlantumlBlockChild(
       runtime,
@@ -146,6 +163,17 @@ export function createCodeBlockHandler(
       isLivePreviewContainer(el),
     ));
   };
+}
+
+/** 读取渲染器的同步取图能力；测试替身未实现 peek 时安静返回 null */
+function peekSvg(renderer: Renderer, source: string): string | null {
+  const peek = renderer.peek as Renderer['peek'] | undefined;
+  if (typeof peek !== 'function') return null;
+  try {
+    return peek.call(renderer, { source, format: 'svg' });
+  } catch {
+    return null;
+  }
 }
 
 function readSectionInfo(

@@ -21,12 +21,33 @@ import {
   applyRenderSuccess,
   beginRender,
   countLines,
+  createEmptySnapshot,
   findBlockAtLine,
   findPlantumlBlocks,
   toFloatingRef,
   toOwnerKey,
   type BlockSnapshot,
 } from './state';
+import {
+  adoptSvg as adoptResolvedSvg,
+  resolveMount as resolveMountSnapshot,
+  type MountResolution,
+} from './mount-resolution';
+import { shouldSchedule, type RenderTrigger } from './trigger-policy';
+import {
+  FloatingPublisher,
+  blockTitle,
+  sameFloatingRef,
+  type FloatingListener,
+} from './floating-bridge';
+import {
+  EditorChangeThrottle,
+  cursorLineFor,
+  watchEditor,
+  type EditorWatchState,
+} from './editor-watch';
+
+export { blockTitle } from './floating-bridge';
 
 /**
  * 代码块处理器依赖；由组合根（main.ts）注入。
@@ -40,27 +61,23 @@ export interface ProcessorDeps {
   openMenu?: (event: MouseEvent, svg: string | null) => void;
   /** 浮窗；processor 单向 bindTo，浮窗不发起渲染 */
   floating?: FloatingApi;
-  /** 定时器：防抖与 Live Preview 50ms 节流共用 */
   timers?: TimerApi;
   /** 当前预览模式；floating 时在光标位于块内也持续渲染以驱动浮窗 */
   getPreviewMode?: () => PreviewMode;
 }
 
-/** 浮窗/外部订阅 activeBlock 的回调 */
-export type ActiveBlockListener = (block: FloatingBlockRef | null) => void;
+export type ActiveBlockListener = FloatingListener;
 
 /** 运行时对代码块子视图的最小依赖；具体实现见 processor-block.ts */
 export interface RenderedBlock {
   readonly ownerKey: string;
   readonly sourcePath: string;
   renderSnapshot(snapshot: BlockSnapshot): void;
-  syncCursor(line: number): void;
+  /** 光标同步；source 为该块在当前文档中的最新源码 */
+  syncCursor(line: number, source?: string): void;
 }
 
 const EDITOR_THROTTLE_MS = 50;
-
-/** 已渲染容器：点击这些区域不触发浮窗同步；真正进入源码编辑由 focusin 兜底 */
-const RENDERED_CLICK_SELECTOR = '.cm-embed-block, .edit-block-button, .markdown-preview-view';
 
 /** 全局单调序号：所有代码块与保存强制刷新共用，保证不会出现重复 seq */
 let seqCounter = 0;
@@ -81,22 +98,20 @@ export class ProcessorRuntime {
   private readonly aborts = new Map<string, AbortController>();
   private readonly generations = new Map<string, number>();
   private readonly activeListeners = new Set<ActiveBlockListener>();
-  /** 活动块错误行高亮；编辑器不可用时内部静默降级 */
   private readonly errorHighlighter = new ErrorLineHighlighter();
 
-  /** 编辑器 → 当前文件路径；已挂监听的编辑器 → 卸载函数（每个编辑器只挂一次） */
-  private readonly editorPaths = new WeakMap<Editor, string>();
-  private readonly editorWatchers = new Map<Editor, () => void>();
+  private readonly editorWatch: EditorWatchState = {
+    paths: new WeakMap<Editor, string>(),
+    watchers: new Map<Editor, () => void>(),
+  };
+  private readonly publisher: FloatingPublisher;
+  private readonly editorChanges: EditorChangeThrottle;
 
   private activeKey: string | null = null;
   private activeRef: FloatingBlockRef | null = null;
-  /** 当前活动编辑器；用于把错误行映射到文件并派发 CM6 装饰 */
   private activeEditor: Editor | null = null;
   /** 光标当前是否停在活动块内；用于区分「离开/重新进入」边沿，activeKey 保留以继续刷新内容 */
   private insideBlock = false;
-  private editorTimer: unknown = null;
-  private pendingEditor: { editor: Editor; path: string } | null = null;
-  private fallbackIndex = 0;
   private disposed = false;
 
   constructor(plugin: Plugin, deps: ProcessorDeps | null) {
@@ -104,11 +119,15 @@ export class ProcessorRuntime {
     this.deps = deps;
     this.timers = deps?.timers ?? SYSTEM_TIMERS;
     this.debouncer = new Debouncer({ timers: this.timers });
-  }
-
-  nextFallbackIndex(): number {
-    this.fallbackIndex += 1;
-    return this.fallbackIndex;
+    this.publisher = new FloatingPublisher(
+      () => this.deps?.floating,
+      this.activeListeners,
+    );
+    this.editorChanges = new EditorChangeThrottle(
+      this.timers,
+      EDITOR_THROTTLE_MS,
+      (editor, path) => this.syncEditor(editor, path),
+    );
   }
 
   setDeps(deps: ProcessorDeps | null): void {
@@ -131,9 +150,31 @@ export class ProcessorRuntime {
     if (set.size === 0) this.children.delete(ownerKey);
   }
 
-  /** 源码变化：立即进入 stale/rendering，浮窗 500ms / 其他模式 300ms 后发出请求 */
-  schedule(ownerKey: string, sourcePath: string, source: string, lineStart = 0): void {
+  /**
+   * 源码变化：先过触发门禁，允许后才进入 stale/rendering 并在防抖窗口后发出请求。
+   * 门禁不通过时直接返回：不改 phase、不 notify、不发请求。
+   */
+  schedule(
+    ownerKey: string,
+    sourcePath: string,
+    source: string,
+    lineStart = 0,
+    trigger: RenderTrigger = 'manual',
+  ): void {
     if (this.disposed || !this.deps) return;
+
+    const snapshot = this.registry.get(ownerKey) ?? null;
+    // 行范围以本次源码为准：空块回填时旧快照的 lineCount 会误判光标在块外
+    const cursorInside = this.isCursorInsideBlock(
+      sourcePath,
+      snapshot?.lineStart ?? lineStart,
+      countLines(source),
+    );
+    if (!shouldSchedule({ trigger, snapshot, source, cursorInside })) {
+      // 块外保存：取消挂起防抖并恢复空闲态，避免留下永久 stale
+      if (trigger === 'save' && !cursorInside) this.cancelPendingRender(ownerKey);
+      return;
+    }
 
     const base = this.registry.ensure(ownerKey, sourcePath, source, lineStart);
     if (!source.trim()) {
@@ -141,17 +182,8 @@ export class ProcessorRuntime {
       return;
     }
 
-    // 新输入立即作废旧结果：中止在飞请求并推进 latestSeq
     this.cancelRequest(ownerKey);
-    const invalidationSeq = nextSeq();
-    const next: BlockSnapshot = {
-      ...base,
-      source,
-      lineCount: countLines(source),
-      phase: base.svg ? 'stale' : 'rendering',
-      latestSeq: invalidationSeq,
-      error: null,
-    };
+    const next = beginRender(base, source, nextSeq());
     this.registry.set(next);
     this.notify(ownerKey, next);
 
@@ -160,7 +192,6 @@ export class ProcessorRuntime {
     }, this.deps?.getPreviewMode?.() === 'floating' ? FLOATING_DEBOUNCE_MS : DEFAULT_DEBOUNCE_MS);
   }
 
-  /** 跳过剩余防抖立即渲染（保存强制刷新 / 重试） */
   refresh(ownerKey: string): void {
     const snapshot = this.registry.get(ownerKey);
     if (!snapshot || this.disposed) return;
@@ -172,28 +203,51 @@ export class ProcessorRuntime {
     for (const snapshot of this.registry.list()) this.refresh(snapshot.ownerKey);
   }
 
-  /** 保存事件：Ctrl+S 走 debounce.flush；没有挂起任务时强制重发（命中缓存） */
+  /** 挂载：按源码认领/迁移/新建快照，不发起请求；同帧可用 svg 由调用方 render */
+  resolveMount(
+    ownerKey: string,
+    sourcePath: string,
+    source: string,
+    lineStart: number,
+  ): MountResolution {
+    return resolveMountSnapshot(this.registry, {
+      ownerKey,
+      sourcePath,
+      blockSource: source,
+      lineStart,
+      isBusy: (key) => this.isKeyBusy(key),
+    });
+  }
+
+  /** 采纳 peek 命中的 SVG（写 svgSource 并进入 idle）；未命中不改状态 */
+  adoptSvg(resolution: MountResolution, svg: string | null): BlockSnapshot {
+    return adoptResolvedSvg(this.registry, resolution, svg, resolution.snapshot.source);
+  }
+
+  isCursorInsideBlock(sourcePath: string, lineStart: number, lineCount: number): boolean {
+    const line = cursorLineFor(this.plugin, sourcePath);
+    return line !== null && line >= lineStart && line <= lineStart + lineCount + 1;
+  }
+
   handleFileModified(file: TAbstractFile): void {
     if (this.disposed || !this.deps) return;
     for (const snapshot of this.registry.list()) {
       if (snapshot.sourcePath !== file.path) continue;
-      if (this.debouncer.hasPending(snapshot.ownerKey)) this.debouncer.flush(snapshot.ownerKey);
-      else this.refresh(snapshot.ownerKey);
+      if (!this.isCursorInsideBlock(snapshot.sourcePath, snapshot.lineStart, snapshot.lineCount)) {
+        this.cancelPendingRender(snapshot.ownerKey);
+        continue;
+      }
+      if (this.debouncer.hasPending(snapshot.ownerKey)) {
+        this.debouncer.flush(snapshot.ownerKey);
+        continue;
+      }
+      this.schedule(snapshot.ownerKey, snapshot.sourcePath, snapshot.source, snapshot.lineStart, 'save');
     }
   }
 
-  /** Live Preview：50ms 节流，同步光标位置与浮窗 activeBlock */
   handleEditorChange(editor: Editor, path: string | undefined): void {
     if (this.disposed || !path) return;
-    this.pendingEditor = { editor, path };
-    if (this.editorTimer !== null) return;
-
-    this.editorTimer = this.timers.setTimeout(() => {
-      this.editorTimer = null;
-      const pending = this.pendingEditor;
-      this.pendingEditor = null;
-      if (pending) this.syncEditor(pending.editor, pending.path);
-    }, EDITOR_THROTTLE_MS);
+    this.editorChanges.push(editor, path);
   }
 
   activate(ownerKey: string): void {
@@ -206,7 +260,6 @@ export class ProcessorRuntime {
   getActive(): FloatingBlockRef | null {
     return this.activeRef;
   }
-  /** 模式切换/设置广播后由组合根调用：不依赖下一次光标移动即可刷新 activeBlock */
   syncActiveBlockFromEditor(): void {
     const info = this.plugin.app.workspace.activeEditor;
     if (info?.editor && info.file?.path) this.syncEditor(info.editor, info.file.path);
@@ -217,25 +270,19 @@ export class ProcessorRuntime {
     return () => this.activeListeners.delete(listener);
   }
 
-  /** 当前活动编辑器是否停留在该块内（只用于 Live Preview 内联抑制） */
   isCursorInside(sourcePath: string, section: MarkdownSectionInformation | null): boolean {
     if (!section) return false;
-    const info = this.plugin.app.workspace.activeEditor;
-    const editor = info?.editor;
-    if (!editor || info?.file?.path !== sourcePath) return false;
-    const line = editor.getCursor().line;
-    return line >= section.lineStart && line <= section.lineEnd;
+    const line = cursorLineFor(this.plugin, sourcePath);
+    return line !== null && line >= section.lineStart && line <= section.lineEnd;
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.debouncer.dispose();
-    if (this.editorTimer !== null) this.timers.clearTimeout(this.editorTimer);
-    this.editorTimer = null;
-    this.pendingEditor = null;
-    for (const off of this.editorWatchers.values()) off();
-    this.editorWatchers.clear();
+    this.editorChanges.dispose();
+    for (const off of this.editorWatch.watchers.values()) off();
+    this.editorWatch.watchers.clear();
     for (const controller of this.aborts.values()) controller.abort();
     this.aborts.clear();
     this.generations.clear();
@@ -254,7 +301,8 @@ export class ProcessorRuntime {
     const deps = this.deps;
     if (this.disposed || !deps) return;
 
-    const base = this.registry.ensure(ownerKey, sourcePath, source);
+    // 不重新 ensure(lineStart=0)：避免把非首行块的行号校正回 0
+    const base = this.registry.get(ownerKey) ?? this.registry.ensure(ownerKey, sourcePath, source);
     if (!source.trim()) {
       this.applyEmpty(ownerKey, base, source);
       return;
@@ -284,7 +332,7 @@ export class ProcessorRuntime {
     const current = this.registry.get(ownerKey);
     if (!current) return;
     const next = result.status === 'ok'
-      ? applyRenderSuccess(current, result)
+      ? applyRenderSuccess(current, result, source)
       : applyRenderFailure(current, result.error, result.seq);
     if (next === current) return; // 过期或重复结果：序号门直接丢弃
 
@@ -292,19 +340,23 @@ export class ProcessorRuntime {
     this.notify(ownerKey, next);
   }
 
-  /** 空代码块：清空旧图、作废在飞结果与待执行防抖，不调用 renderer */
+  /** 取消防抖且无在飞请求时恢复空闲态；块外保存不得留下永久 stale/rendering */
+  private cancelPendingRender(ownerKey: string): void {
+    this.debouncer.cancel(ownerKey);
+    if (this.aborts.has(ownerKey)) return;
+    const previous = this.registry.get(ownerKey);
+    if (!previous || (previous.phase !== 'stale' && previous.phase !== 'rendering')) return;
+    // 有旧图时回退到图对应的源码，确保再次进入能按「源码变化」重新调度
+    const source = previous.svgSource ?? previous.source;
+    const next: BlockSnapshot = { ...previous, source, lineCount: countLines(source), phase: 'idle' };
+    this.registry.set(next);
+    this.notify(ownerKey, next);
+  }
+
   private applyEmpty(ownerKey: string, base: BlockSnapshot, source: string): void {
     this.debouncer.cancel(ownerKey);
     this.cancelRequest(ownerKey);
-    const next: BlockSnapshot = {
-      ...base,
-      source,
-      lineCount: 0,
-      phase: 'idle',
-      svg: null,
-      error: null,
-      latestSeq: nextSeq(),
-    };
+    const next = createEmptySnapshot(base, source, nextSeq());
     this.registry.set(next);
     this.notify(ownerKey, next);
   }
@@ -338,17 +390,16 @@ export class ProcessorRuntime {
     if (sameFloatingRef(this.activeRef, ref)) return;
     this.activeRef = ref;
     this.activeKey = ref.ownerKey;
-    this.pushToFloating(ref, false);
-    this.notifyListeners(ref);
+    this.publisher.push(ref, false);
+    this.publisher.notify(ref);
   }
 
-  /** 重新进入块：绕过快照去重，强制通知浮窗（关闭抑制已在浮窗侧清除） */
   private enterActive(ref: FloatingBlockRef): void {
     this.activeRef = ref;
     this.activeKey = ref.ownerKey;
     this.insideBlock = true;
-    this.pushToFloating(ref, true);
-    this.notifyListeners(ref);
+    this.publisher.push(ref, true);
+    this.publisher.notify(ref);
   }
 
   /** 光标离开块：清除关闭抑制与错误行高亮，并通知浮窗隐藏；重新进入会再次显示 */
@@ -367,7 +418,6 @@ export class ProcessorRuntime {
     }
   }
 
-  /** 活动块错误行高亮：只在光标停在该块内时显示，取不到编辑器时静默跳过 */
   private syncErrorHighlight(snapshot: BlockSnapshot | null): void {
     if (!this.insideBlock || !this.activeEditor || !snapshot) {
       this.errorHighlighter.clear();
@@ -376,40 +426,26 @@ export class ProcessorRuntime {
     this.errorHighlighter.show(this.activeEditor, snapshot);
   }
 
-  private pushToFloating(ref: FloatingBlockRef, enter: boolean): void {
-    const floating: FloatingApi | undefined = this.deps?.floating;
-    if (!floating) return;
-    try {
-      if (enter && floating.onBlockEnter) floating.onBlockEnter(ref);
-      else floating.bindTo(ref);
-    } catch {
-      // 浮窗异常不得影响内联渲染
-    }
-  }
-
-  private notifyListeners(ref: FloatingBlockRef): void {
-    for (const listener of this.activeListeners) {
-      try {
-        listener(ref);
-      } catch {
-        // 订阅方异常隔离
-      }
-    }
-  }
-
   private syncEditor(editor: Editor, path: string): void {
     this.activeEditor = editor;
-    this.watchEditor(editor, path);
+    watchEditor(this.editorWatch, editor, path, () => {
+      this.handleEditorChange(editor, this.editorWatch.paths.get(editor));
+    });
     const text = editor.getValue();
-    if (!/plantuml|puml/i.test(text)) {
+    const line = editor.getCursor().line;
+
+    const blocks = /plantuml|puml/i.test(text) ? findPlantumlBlocks(text) : [];
+    // 子视图只做光标/源码书签；是否渲染由下面的 edit 触发统一判定
+    const sourceByKey = new Map<string, string>();
+    for (const block of blocks) sourceByKey.set(toOwnerKey(path, block.startLine), block.source);
+    for (const child of this.childrenForPath(path)) {
+      child.syncCursor(line, sourceByKey.get(child.ownerKey));
+    }
+    if (blocks.length === 0) {
       this.leaveActive();
       return;
     }
 
-    const line = editor.getCursor().line;
-    for (const child of this.childrenForPath(path)) child.syncCursor(line);
-
-    const blocks = findPlantumlBlocks(text);
     const hit = findBlockAtLine(blocks, line);
     if (!hit) {
       this.leaveActive();
@@ -439,33 +475,19 @@ export class ProcessorRuntime {
     else this.setActive(ref);
     this.syncErrorHighlight(snapshot ?? null);
 
-    // 浮窗模式：光标在块内且源码确实变化时才渲染；单纯移动光标不触发
-    const mode = this.deps?.getPreviewMode?.();
-    if (mode === 'floating' && hit.source.trim() && (!snapshot || snapshot.source !== hit.source)) {
-      this.schedule(ownerKey, path, hit.source, hit.startLine);
+    // 源码变化，或上一次块外保存取消了首渲（idle 且无图）时才走 edit 触发
+    const needsRender = !snapshot || snapshot.source !== hit.source
+      || (snapshot.svg === null && snapshot.phase === 'idle');
+    if (hit.source.trim() && needsRender) {
+      this.schedule(ownerKey, path, hit.source, hit.startLine, 'edit');
     }
   }
 
-  /** 只读旁路监听点击/聚焦：edit-change 不触发时也能立即重算 activeBlock，且只挂一次 */
-  private watchEditor(editor: Editor, path: string): void {
-    this.editorPaths.set(editor, path);
-    if (this.editorWatchers.has(editor)) return;
-    const cm = (editor as unknown as { cm?: { contentDOM?: HTMLElement; dom?: HTMLElement } }).cm;
-    const target = cm?.contentDOM ?? cm?.dom;
-    if (!target) return;
-    const notify = (): void => this.handleEditorChange(editor, this.editorPaths.get(editor));
-    // 点击已渲染的嵌入块/编辑按钮/阅读视图不触发同步，避免把预览点击当成进入编辑
-    const onMouseDown = (event: Event): void => {
-      if ((event.target as HTMLElement | null)?.closest?.(RENDERED_CLICK_SELECTOR)) return;
-      notify();
-    };
-    const onFocusIn = (): void => notify();
-    target.addEventListener('mousedown', onMouseDown);
-    target.addEventListener('focusin', onFocusIn);
-    this.editorWatchers.set(editor, () => {
-      target.removeEventListener('mousedown', onMouseDown);
-      target.removeEventListener('focusin', onFocusIn);
-    });
+  /** 键是否仍有子视图、防抖或在飞请求；迁移快照时避免抢占 */
+  private isKeyBusy(ownerKey: string): boolean {
+    return (this.children.get(ownerKey)?.size ?? 0) > 0
+      || this.debouncer.hasPending(ownerKey)
+      || this.aborts.has(ownerKey);
   }
 
   private childrenForPath(path: string): RenderedBlock[] {
@@ -475,26 +497,4 @@ export class ProcessorRuntime {
     }
     return result;
   }
-}
-
-function basename(sourcePath: string): string {
-  return sourcePath.replace(/\\/g, '/').split('/').pop() || sourcePath || 'PlantUML';
-}
-
-/** 例：'diagram.puml · 第 12 行' */
-export function blockTitle(sourcePath: string, lineStart: number): string {
-  return `${basename(sourcePath)} · 第 ${lineStart + 1} 行`;
-}
-
-function sameFloatingRef(left: FloatingBlockRef | null, right: FloatingBlockRef): boolean {
-  if (!left) return false;
-  return left.ownerKey === right.ownerKey
-    && left.state === right.state
-    && left.svg === right.svg
-    && left.source === right.source
-    && left.title === right.title
-    && (left.error?.kind ?? '') === (right.error?.kind ?? '')
-    && (left.error?.message ?? '') === (right.error?.message ?? '')
-    && (left.error?.line ?? 0) === (right.error?.line ?? 0)
-    && (left.error?.detail ?? '') === (right.error?.detail ?? '');
 }

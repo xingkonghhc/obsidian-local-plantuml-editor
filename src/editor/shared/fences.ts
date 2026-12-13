@@ -46,6 +46,25 @@ export function findPlantumlFences(text: string): PlantumlFence[] {
   }));
 }
 
+/** 闭合围栏行只有围栏符号与空白；补全与缩进共用同一判定 */
+export function isClosingFenceLine(lineText: string): boolean {
+  return /^ {0,3}(?:`{3,}|~{3,})\s*$/.test(lineText);
+}
+
+/** 光标所在行对应的围栏；开/闭围栏行本身不算内容，围栏外返回 null */
+export function fenceAtLine(
+  fences: readonly PlantumlFence[],
+  lineIndex: number,
+  lineText: string,
+): PlantumlFence | null {
+  for (const fence of fences) {
+    if (lineIndex <= fence.startLine || lineIndex > fence.endLine) continue;
+    if (lineIndex === fence.endLine && isClosingFenceLine(lineText)) continue;
+    return fence;
+  }
+  return null;
+}
+
 /** @startXXX 行；只保留类型名，便于与 @startuml 区分 */
 const START_PATTERN = /^\s*@start([A-Za-z0-9_]+)/i;
 

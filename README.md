@@ -44,9 +44,15 @@ Inside `plantuml` and `puml` fences, eight token classes are colored: keywords, 
 
 ![箭头后弹出补全列表 / completion list after an arrow](assets/screens/completion.svg)
 
-Completion suggests keywords, types and common snippets in the code line, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type. By default they appear as you type and can also be summoned with Ctrl+Space; set the trigger to Ctrl+Space only for a quieter editor.
+Completion appears only inside `plantuml` / `puml` fences: the fence lines themselves, other code blocks, and the text around them never show candidates. On a content line it suggests keywords, types and common snippets, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type. By default they appear as you type and can also be summoned with Ctrl+Space; set the trigger to Ctrl+Space only for a quieter editor.
 
-在代码行内补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，默认随输入自动弹出，也可按 Ctrl+Space 手动触发；把触发方式改为「仅 Ctrl+Space」后，只在按键时出现候选。
+补全只在 `plantuml` / `puml` 代码块内出现：开闭围栏行、其他语言的代码块以及代码块之外的正文都不会弹出候选。在内容行补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，默认随输入自动弹出，也可按 Ctrl+Space 手动触发；把触发方式改为「仅 Ctrl+Space」后，只在按键时出现候选。
+
+#### 类图成员行 · Class member lines
+
+A class member line starts with a visibility marker (`+`, `-`, `#`, `~`). Typing on such a line does not open the popup, so `+name` no longer collides with keywords such as `namespace`; press Ctrl+Space when you do want candidates there. Enter on a member line only starts a new line with the same leading whitespace — no list marker, no extra indentation — and it does not accept the highlighted suggestion; press Ctrl+Space to open the list and click the candidate you want. This indentation is always on and has no setting.
+
+类图成员行以可见性修饰符（`+`、`-`、`#`、`~`）开头。在这类行上输入不会自动弹出候选，因此 `+name` 不会误撞 `namespace` 等关键字；需要候选时按 Ctrl+Space。成员行按回车只另起一行并沿用该行的前导缩进：不插入列表标记、不多缩进，也不会接受高亮候选；确实要用候选时按 Ctrl+Space 打开列表再点选。该缩进行为始终启用，没有设置项。
 
 ### 4. 查看器 · Full-screen viewer
 
@@ -79,6 +85,24 @@ A failed render becomes an error card with the line number, the reason, and the 
 Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, the syntax highlighting and completion switches, and the completion trigger mode all apply immediately and save automatically.
 
 用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、语法高亮与代码补全两个开关，以及补全触发方式即时生效、自动保存。
+
+## 编辑与渲染时机 · When rendering runs
+
+Rendering follows the cursor, not every key press in the note:
+
+- **First open, once per block.** The first time a block appears in a session it renders once. Scrolling, relayout, or opening the same note again in that session reuses the result instead of rendering again.
+- **Edits outside the block are silent.** Typing elsewhere in the note never re-renders the diagram and never switches it to "not updated"; the image stays as it was.
+- **Edits inside the block.** Changing the block source while the cursor is inside renders after 500 ms of idle time (300 ms in native mode) and keeps the previous image visible meanwhile.
+- **Leaving the block** keeps the last image; if the source changed while you were inside, one final render updates it.
+- **PDF export** prefers the already-rendered result — from memory, and from disk when the export runs in a separate window — so a diagram you have already seen prints as an image. A block that has never been rendered on this machine may need to be viewed once first; export never waits for the JVM.
+
+渲染跟随光标，而不是笔记里的每一次按键：
+
+- **首次打开，每块一次。** 一个代码块在会话中第一次出现时渲染一次；之后滚动、重排或重新打开同一篇笔记都复用已有结果，不重复渲染。
+- **块外编辑不打扰。** 在笔记其他地方输入不会触发重渲染，也不会把图变成「未更新」；图保持原样。
+- **块内编辑。** 光标在块内修改源码时，停止输入 500ms 后渲染（原生模式 300ms），期间继续显示上一版图。
+- **光标离开块**保留当前图；如果块内源码有改动，离开时补一次最终渲染。
+- **PDF 导出**优先复用已渲染的结果（内存缓存；导出在独立窗口进行时用磁盘缓存），已看过的图会直接以图片印出。从未在本机渲染过的块可能需要先查看一次；导出不会等待 JVM。
 
 ## 快速上手 · Quick start
 
@@ -181,9 +205,9 @@ Bob --> Alice: Hi
 | 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数；关闭后不提供候选，Ctrl+Space 也不可用。 |
 | 补全触发方式 / Completion trigger | 自动弹出 + Ctrl+Space / Auto + Ctrl+Space | 补全开启时生效：「自动弹出 + Ctrl+Space」随输入弹出候选，也可按 Ctrl+Space；「仅 Ctrl+Space」只在按键时弹出。关闭补全时保留当前选择，但下拉不可操作。 |
 
-Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch.
+Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch. Member-line indentation is not a switch either — it is always on.
 
-语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。
+语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。成员行回车缩进同样不是开关，始终启用。
 
 ## 兼容性与限制 · Compatibility and limits
 
@@ -194,6 +218,7 @@ The plugin is desktop-only and depends on Java; the list below covers the bounda
 - **仅桌面端 / Desktop only**：仅支持 Obsidian 桌面版 1.4.0 或更高，不支持移动端。
 - **需要 Java / Java required**：插件不内置、不下载 Java 与 jar；缺少其一时不会渲染。
 - **阅读视图不增强 / Reading view**：阅读视图渲染的是 SVG，没有语法高亮与代码补全。
+- **块外改动需进块更新 / External edits**：在其他窗口或 Obsidian 之外改写块源码后，图保持旧版本，光标移入该块或重新打开笔记时才更新。
 - **单块单图 / One diagram per block**：一个代码块只渲染第一张图；多个 `@startuml ... @enduml` 请拆到不同代码块。
 - **别名不跨文件 / Aliases stay local**：补全只索引当前代码块内 `Name as Alias` 的别名，不跨代码块、不跨文件。
 - **`skinparam` 只补参数名 / Parameters only**：不补取值，取值请按 PlantUML 文档手写。

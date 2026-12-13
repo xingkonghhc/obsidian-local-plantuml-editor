@@ -19,7 +19,7 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-import { findPlantumlFences } from '../shared/fences';
+import { findPlantumlFences, isClosingFenceLine } from '../shared/fences';
 import {
   INITIAL_TOKENIZER_STATE,
   tokenizeLine,
@@ -45,11 +45,6 @@ interface HighlightCache {
   lineStates: TokenizerState[];
 }
 
-/** 匹配闭合围栏行：只有反引号/波浪号与空白，不含语言标识 */
-function isClosingFence(line: string): boolean {
-  return /^ {0,3}(?:`{3,}|~{3,})\s*$/.test(line);
-}
-
 /** 扫描全文围栏并标记内容行；只处理 plantuml/puml，其他语言围栏保持无装饰 */
 function createCache(doc: Text): HighlightCache {
   const cache: HighlightCache = {
@@ -62,7 +57,7 @@ function createCache(doc: Text): HighlightCache {
   for (const fence of findPlantumlFences(doc.toString())) {
     let last = Math.min(fence.endLine, doc.lines - 1);
     // 闭合围栏行不是 PlantUML 内容；未闭合围栏的最后一行仍是内容
-    if (last > fence.startLine && isClosingFence(doc.line(last + 1).text)) last -= 1;
+    if (last > fence.startLine && isClosingFenceLine(doc.line(last + 1).text)) last -= 1;
     if (last <= fence.startLine) continue;
 
     for (let line = fence.startLine + 1; line <= last; line += 1) cache.isContent[line] = 1;

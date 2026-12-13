@@ -9,7 +9,9 @@
 import type { Text } from '@codemirror/state';
 import {
   diagramTypeOf,
+  fenceAtLine,
   findPlantumlFences,
+  isClosingFenceLine,
   type PlantumlFence,
 } from '../shared/fences';
 import {
@@ -21,24 +23,8 @@ import type { DiagramKind } from './data';
 
 // 本模块只做“光标是否可补全”的判断，不构造候选、不读设置。
 
-/** 闭合围栏行只有围栏符号与空白；与高亮的判断保持一致 */
-export function isClosingFenceLine(text: string): boolean {
-  return /^ {0,3}(?:`{3,}|~{3,})\s*$/.test(text);
-}
-
-/** 光标所在行对应的围栏；开/闭围栏行本身不算补全范围 */
-export function findFenceAtLine(
-  fences: readonly PlantumlFence[],
-  lineIndex: number,
-  lineText: string,
-): PlantumlFence | null {
-  for (const fence of fences) {
-    if (lineIndex <= fence.startLine || lineIndex > fence.endLine) continue;
-    if (lineIndex === fence.endLine && isClosingFenceLine(lineText)) continue;
-    return fence;
-  }
-  return null;
-}
+// 兼容旧导出名：围栏判定已上移到 shared/fences，补全与缩进共用同一实现。
+export { isClosingFenceLine, fenceAtLine as findFenceAtLine };
 
 /** 取围栏内文本；行号 0 基，首尾围栏行均排除 */
 export function blockSource(doc: Text, fence: PlantumlFence): string {
@@ -129,7 +115,7 @@ export function resolveCompletionContext(
 ): CompletionContextInfo | null {
   const currentLine = doc.lineAt(pos);
   const lineIndex = currentLine.number - 1;
-  const fence = findFenceAtLine(findPlantumlFences(doc.toString()), lineIndex, currentLine.text);
+  const fence = fenceAtLine(findPlantumlFences(doc.toString()), lineIndex, currentLine.text);
   if (!fence) return null;
 
   const prefix = currentLine.text.slice(0, pos - currentLine.from);

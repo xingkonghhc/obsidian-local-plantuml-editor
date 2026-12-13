@@ -106,6 +106,11 @@ export type RenderResult = RenderSuccess | RenderCancelled | RenderFailure;
 /** 渲染门面契约 */
 export interface Renderer {
   render(req: RenderRequest, opts?: RenderOptions): Promise<RenderResult>;
+  /**
+   * 同步取图：先归一再查内存索引，最后查磁盘缓存；未命中返回 null。
+   * 供挂载/导出路径同帧出图，绝不触发渲染请求。
+   */
+  peek(input: { source: string; format: DiagramFormat }): string | null;
   /** 加载后预热：验证分帧协议并摊薄 JVM 冷启动；失败只记诊断，不抛 */
   warmup(): Promise<void>;
   /** 设置变更（jar/java 路径）后调用：清缓存、杀进程、重置重启预算 */

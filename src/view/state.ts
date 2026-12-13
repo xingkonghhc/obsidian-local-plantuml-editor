@@ -23,6 +23,8 @@ export interface BlockSnapshot {
   sourcePath: string;
   /** 围栏内源码（已去除围栏本身） */
   source: string;
+  /** 与 svg 严格对应的源码；svg 为 null 时必须为 null（新增契约） */
+  svgSource: string | null;
   /** 起始行（0 基），用于标题与光标定位 */
   lineStart: number;
   lineCount: number;
@@ -66,6 +68,7 @@ export function createBlockSnapshot(
     ownerKey,
     sourcePath,
     source,
+    svgSource: null,
     lineStart,
     lineCount: countLines(source),
     phase: 'idle',
@@ -92,19 +95,32 @@ export function beginRender(previous: BlockSnapshot, source: string, seq: number
 }
 
 /**
- * 应用成功结果。
+ * 应用成功结果：同时记下这份 svg 对应的源码，供「当前源码是否已有图」判定。
  * 严格序号门：只有 seq 等于当前 latestSeq 且大于已应用序号才上屏；
  * 重复或过期的结果原样返回，调用方可用引用相等判断是否跳过 DOM 更新。
  */
-export function applyRenderSuccess(previous: BlockSnapshot, result: RenderSuccess): BlockSnapshot {
+export function applyRenderSuccess(
+  previous: BlockSnapshot,
+  result: RenderSuccess,
+  source: string,
+): BlockSnapshot {
   if (result.seq !== previous.latestSeq || result.seq <= previous.appliedSeq) return previous;
   return {
     ...previous,
     svg: result.svg,
+    svgSource: source,
     appliedSeq: result.seq,
     phase: 'idle',
     error: null,
   };
+}
+
+/** 快照里是否已有「对应当前源码」的 SVG；adopt/首渲/保存门禁共用 */
+export function hasSvgForSource(
+  snapshot: BlockSnapshot | null | undefined,
+  source: string,
+): boolean {
+  return Boolean(snapshot && snapshot.svg !== null && snapshot.svgSource === source);
 }
 
 /** 应用失败结果；保留上一版 SVG，仅切换为错误态 */
@@ -120,6 +136,24 @@ export function applyRenderFailure(
 /** 取消结果永远不产生可见变化 */
 export function applyRenderCancelled(previous: BlockSnapshot): BlockSnapshot {
   return previous;
+}
+
+/** 空代码块快照：清空旧图与错误，保留归属信息；seq 用于作废在飞结果 */
+export function createEmptySnapshot(
+  base: BlockSnapshot,
+  source: string,
+  seq: number,
+): BlockSnapshot {
+  return {
+    ...base,
+    source,
+    svg: null,
+    svgSource: null,
+    lineCount: 0,
+    phase: 'idle',
+    latestSeq: seq,
+    error: null,
+  };
 }
 
 /** 把内部快照映射为浮窗契约的展示状态 */
@@ -149,7 +183,11 @@ export function toFloatingRef(snapshot: BlockSnapshot, title: string): FloatingB
 export class BlockRegistry {
   private readonly blocks = new Map<string, BlockSnapshot>();
 
-  /** 取快照；不存在时新建。源码变化时保留旧图并标记 stale，等待 processor 发号 */
+  /**
+   * 取快照；不存在时新建。
+   * 源码变化时只推进 source 并保留旧 svg/svgSource（有图则 stale），
+   * 让「这张图对应哪份源码」始终可判定；真正的请求发号由 beginRender 负责。
+   */
   ensure(ownerKey: string, sourcePath: string, source: string, lineStart = 0): BlockSnapshot {
     const existing = this.blocks.get(ownerKey);
     if (!existing) {
@@ -157,11 +195,18 @@ export class BlockRegistry {
       this.blocks.set(ownerKey, created);
       return created;
     }
-    if (existing.source === source) return existing;
+    if (existing.source === source) {
+      if (existing.sourcePath === sourcePath && existing.lineStart === lineStart) return existing;
+      const aligned: BlockSnapshot = { ...existing, sourcePath, lineStart };
+      this.blocks.set(ownerKey, aligned);
+      return aligned;
+    }
 
     const next: BlockSnapshot = {
       ...existing,
+      sourcePath,
       source,
+      lineStart,
       lineCount: countLines(source),
       phase: existing.svg ? 'stale' : existing.phase === 'rendering' ? 'rendering' : 'idle',
       error: null,

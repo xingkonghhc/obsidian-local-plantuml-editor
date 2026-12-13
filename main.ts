@@ -6,8 +6,10 @@
  * @responsibility 插件组合根：创建渲染内核与进程依赖，按顺序装配设置页、查看器、浮窗、代码块处理与导出，并在卸载时释放资源。
  */
 
+import path from 'node:path';
 import { Plugin } from 'obsidian';
 import { DEFAULT_SETTINGS, type PlantumlSettings, type PreviewMode, type Renderer } from './src/types';
+import { createDiskCache } from './src/render/disk-cache';
 import { createRenderer } from './src/render/index';
 import { NodeProcessRunner } from './src/render/process';
 import { NodeFileProbe, systemClock } from './src/render/probe';
@@ -40,10 +42,14 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     const runner = new NodeProcessRunner();
     const probe = new NodeFileProbe();
 
-    // 2. 渲染门面：配置用 getter 读取，设置变更后无需重建对象
+    // 2. 渲染门面：配置用 getter 读取，设置变更后无需重建对象。
+    //    磁盘缓存落在插件目录下，供导出/重挂载路径同步 peek；目录未知时禁用磁盘层。
+    const diskCache = createDiskCache({
+      dir: this.manifest.dir ? path.join(this.manifest.dir, 'cache') : '',
+    });
     const renderer = createRenderer(
       () => ({ jarPath: this.settings.jarPath, javaPath: this.settings.javaPath }),
-      { runner, clock: systemClock, probe },
+      { runner, clock: systemClock, probe, diskCache },
     );
     this.renderer = renderer;
 
