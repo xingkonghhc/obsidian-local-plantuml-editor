@@ -6,10 +6,10 @@
  * @responsibility 以运行时样式注入 PlantUML 高亮配色变量与类名，作为根目录 styles.css 的兜底。
  */
 
-import type { Plugin } from 'obsidian';
+// 样式注入是全局副作用，只允许由 feature.setup 调用一次；卸载动作交给 registry 统一登记。
 
 /** 避免重复注入；插件卸载时移除 */
-const STYLE_ID = 'plantuml-local-editor-highlight-styles';
+export const HIGHLIGHT_STYLE_ID = 'plantuml-local-editor-highlight-styles';
 
 /** 明暗两套配色与 token 类名；与 styles.css 中约定保持一致 */
 const HIGHLIGHT_STYLE = `
@@ -49,14 +49,16 @@ const HIGHLIGHT_STYLE = `
 /**
  * 注入高亮样式；非 DOM 环境或已注入时静默跳过。
  * 生产环境优先使用 styles.css；此兜底保证当前版本在没有根样式文件改动时也能正确着色。
+ *
+ * @param addDisposable 可选清理登记；重复注入被跳过时不会登记新的清理动作
  */
-export function installPlantumlHighlightStyles(plugin: Plugin): void {
+export function installHighlightStyles(addDisposable?: (dispose: () => void) => void): void {
   if (typeof document === 'undefined') return;
-  if (document.getElementById(STYLE_ID)) return;
+  if (document.getElementById(HIGHLIGHT_STYLE_ID)) return;
 
   const style = document.createElement('style');
-  style.id = STYLE_ID;
+  style.id = HIGHLIGHT_STYLE_ID;
   style.textContent = HIGHLIGHT_STYLE;
   document.head.appendChild(style);
-  plugin.register?.(() => style.remove());
+  addDisposable?.(() => style.remove());
 }

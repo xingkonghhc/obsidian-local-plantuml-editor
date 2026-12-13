@@ -44,9 +44,9 @@ Inside `plantuml` and `puml` fences, eight token classes are colored: keywords, 
 
 ![箭头后弹出补全列表 / completion list after an arrow](assets/screens/completion.svg)
 
-Completion suggests keywords, types and common snippets in the code line, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type, appear as you type, and can be summoned with Ctrl+Space.
+Completion suggests keywords, types and common snippets in the code line, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type. By default they appear as you type and can also be summoned with Ctrl+Space; set the trigger to Ctrl+Space only for a quieter editor.
 
-在代码行内补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，输入时自动弹出，也可按 Ctrl+Space 手动触发。
+在代码行内补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，默认随输入自动弹出，也可按 Ctrl+Space 手动触发；把触发方式改为「仅 Ctrl+Space」后，只在按键时出现候选。
 
 ### 4. 查看器 · Full-screen viewer
 
@@ -76,9 +76,9 @@ A failed render becomes an error card with the line number, the reason, and the 
 
 ![插件设置页 / plugin settings page](assets/screens/settings.svg)
 
-Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode and the three editor switches apply immediately and save automatically.
+Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, the syntax highlighting and completion switches, and the completion trigger mode all apply immediately and save automatically.
 
-用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式与三个编辑器开关即时生效、自动保存。
+用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、语法高亮与代码补全两个开关，以及补全触发方式即时生效、自动保存。
 
 ## 快速上手 · Quick start
 
@@ -160,9 +160,13 @@ Bob --> Alice: Hi
 | PlantUML jar 路径 / Jar path | 空 / empty | `plantuml.jar` 的完整路径；可含空格与中文，不需要引号。插件不下载 jar。 |
 | Java 可执行文件路径 / Java path | 空 / empty（使用 `PATH`） | 留空时调用系统 `java`；macOS 从 Dock 启动时 `PATH` 可能不含 JDK，建议填完整路径。 |
 | 预览模式 / Preview mode | 浮窗 / floating | 浮窗模式边写边看；原生模式在光标离开代码块后于内联位置出图。 |
-| 语法高亮 / Syntax highlighting | 开 / on | 为围栏内的 8 类 token 着色；关闭后移除全部装饰。 |
-| 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数。 |
-| 自动弹出补全 / Auto-popup | 开 / on | 输入时自动显示候选；关闭后仍可按 Ctrl+Space 手动触发。 |
+| 语法高亮 / Syntax highlighting | 开 / on | 为围栏内的 8 类 token 着色；关闭后立即移除全部装饰，已打开的编辑器无需重开。 |
+| 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数；关闭后不提供候选，Ctrl+Space 也不可用。 |
+| 补全触发方式 / Completion trigger | 自动弹出 + Ctrl+Space / Auto + Ctrl+Space | 补全开启时生效：「自动弹出 + Ctrl+Space」随输入弹出候选，也可按 Ctrl+Space；「仅 Ctrl+Space」只在按键时弹出。关闭补全时保留当前选择，但下拉不可操作。 |
+
+Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch.
+
+语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。
 
 ## 兼容性与限制 · Compatibility and limits
 

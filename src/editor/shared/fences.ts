@@ -6,7 +6,7 @@
  * @responsibility 提供 PlantUML 围栏扫描、图类型识别与别名提取纯函数，供编辑器高亮和上下文补全使用。
  */
 
-import { findPlantumlBlocks } from '../view/state';
+import { findPlantumlBlocks } from '../../view/state';
 import {
   INITIAL_TOKENIZER_STATE,
   PLANTUML_KEYWORDS,
@@ -14,7 +14,7 @@ import {
   tokenizeLine,
   type PlantumlToken,
   type TokenizerState,
-} from './plantuml-tokens';
+} from './tokens';
 
 // 围栏扫描复用 view/state 中已验证的纯函数，避免编辑器层与处理器层出现两套围栏解析规则。
 

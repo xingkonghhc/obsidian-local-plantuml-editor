@@ -10,9 +10,9 @@ import {
   PLANTUML_DIRECTIVES,
   PLANTUML_KEYWORDS,
   PLANTUML_TYPE_WORDS,
-} from './plantuml-tokens';
+} from '../shared/tokens';
 
-// 词表复用 plantuml-tokens 的关键字/类型/指令集合，避免编辑器里有第二套 PlantUML 词汇。
+// 词表复用 shared/tokens 的关键字/类型/指令集合，避免编辑器里有第二套 PlantUML 词汇。
 // 本模块只描述“补什么”，不做任何 CodeMirror 或编辑器状态判断。
 
 /** 图类型；common 表示所有图都适用的通用词条 */

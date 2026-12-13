@@ -7,6 +7,8 @@
  */
 
 import type { Plugin } from 'obsidian';
+import type { EditorSettings } from './editor/shared/types';
+import { DEFAULT_EDITOR_SETTINGS } from './editor/shared/types';
 
 // ---------------------------------------------------------------------------
 // 设置
@@ -23,6 +25,8 @@ export interface PlantumlSettings {
   javaPath: string;
   /** 预览模式，默认 'floating' */
   previewMode: PreviewMode;
+  /** 编辑器功能设置（语法高亮 / 代码补全）；唯一持久化真相 */
+  editor: EditorSettings;
 }
 
 /** 默认设置；读取持久化数据后必须与它合并 */
@@ -30,6 +34,10 @@ export const DEFAULT_SETTINGS: PlantumlSettings = {
   jarPath: '',
   javaPath: '',
   previewMode: 'floating',
+  editor: {
+    highlight: { ...DEFAULT_EDITOR_SETTINGS.highlight },
+    completion: { ...DEFAULT_EDITOR_SETTINGS.completion },
+  },
 };
 
 /** 设置读写与变更广播契约 */

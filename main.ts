@@ -17,6 +17,9 @@ import { openViewer, registerViewer } from './src/ui/viewer';
 import { registerFloating, type FloatingController } from './src/ui/floating';
 import { registerExport } from './src/export/clipboard';
 import { openDiagramMenu } from './src/export/menu';
+import { registerEditorFeatures } from './src/editor/registry';
+import { normalizeEditorSettings } from './src/editor/shared/types';
+
 
 /** PlantUML Local Editor 插件入口；main.ts 只做装配，不承载业务逻辑 */
 export default class PlantumlLocalEditorPlugin extends Plugin {
@@ -44,7 +47,10 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     );
     this.renderer = renderer;
 
-    // 3. 设置页：路径变更后清缓存、重启 JVM，并刷新所有已渲染块与浮窗
+    // 3. 编辑器功能（语法高亮 / 代码补全）：注册一次 Compartment，设置变化时由 settings 触发重配
+    registerEditorFeatures(this, () => this.settings.editor);
+
+    // 4. 设置页：路径变更后清缓存、重启 JVM，并刷新所有已渲染块与浮窗
     registerSettings(this, {
       processRunner: runner,
       onSettingsChange: async (next, prev) => {
@@ -55,7 +61,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       },
     });
 
-    // 4. 查看器与浮窗：浮窗依赖 getter 读取最新模式，模式订阅由本类扇出
+    // 5. 查看器与浮窗：浮窗依赖 getter 读取最新模式，模式订阅由本类扇出
     registerViewer(this);
     const floating = registerFloating(this, {
       getPreviewMode: () => this.settings.previewMode,
@@ -63,7 +69,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     });
     this.floating = floating;
 
-    // 5. 代码块处理器：注入渲染器、查看器、右键菜单、浮窗与模式读取
+    // 6. 代码块处理器：注入渲染器、查看器、右键菜单、浮窗与模式读取
     registerCodeBlockProcessor(this, {
       renderer,
       openViewer: (svg, input) => openViewer(svg, input),
@@ -72,7 +78,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       getPreviewMode: () => this.settings.previewMode,
     });
 
-    // 6. 导出能力：无常驻资源，只登记装配契约
+    // 7. 导出能力：无常驻资源，只登记装配契约
     registerExport(this);
   }
 
@@ -107,14 +113,22 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     }
   }
 
-  /** 读取持久化设置，并纠正非法枚举值 */
+  /**
+   * 读取持久化设置并纠正非法值。
+   * 显式白名单构造，避免旧 flat 键（highlightEnabled 等）被 Object.assign 带回内存并再次写盘；
+   * 旧键由 normalizeEditorSettings 一次性迁移到 editor 嵌套结构。
+   */
   async loadSettings(): Promise<void> {
-    const stored = (await this.loadData()) as Partial<PlantumlSettings> | null;
-    const merged: PlantumlSettings = Object.assign({}, DEFAULT_SETTINGS, stored ?? {});
-    if (merged.previewMode !== 'floating' && merged.previewMode !== 'native') {
-      merged.previewMode = DEFAULT_SETTINGS.previewMode;
-    }
-    this.settings = merged;
+    const stored = await this.loadData() as unknown;
+    const source = stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? stored as Record<string, unknown>
+      : {};
+    this.settings = {
+      jarPath: typeof source.jarPath === 'string' ? source.jarPath : DEFAULT_SETTINGS.jarPath,
+      javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
+      previewMode: source.previewMode === 'native' ? 'native' : 'floating',
+      editor: normalizeEditorSettings(stored),
+    };
   }
 
   /** 写回持久化设置；具体沙盒路径由 Obsidian 管理 */

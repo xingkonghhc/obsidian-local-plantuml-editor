@@ -3,15 +3,13 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 用 CodeMirror 6 视口内装饰为 plantuml/puml 围栏提供语法高亮，并支持按设置整体启停。
+ * @responsibility 用 CodeMirror 6 视口内装饰为 plantuml/puml 围栏提供语法高亮，并按运行时读取的开关即时启停。
  */
 
 import {
-  Compartment,
   Facet,
   RangeSetBuilder,
   type Extension,
-  type StateEffect,
   type Text,
 } from '@codemirror/state';
 import {
@@ -21,57 +19,17 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view';
-import type { Plugin } from 'obsidian';
-import type { PlantumlSettings } from '../types';
-import { findPlantumlFences } from './fences';
-import { installPlantumlHighlightStyles } from './highlight-styles';
+import { findPlantumlFences } from '../shared/fences';
 import {
   INITIAL_TOKENIZER_STATE,
   tokenizeLine,
-  type TokenKind,
   type TokenizerState,
-} from './plantuml-tokens';
+} from '../shared/tokens';
+import { TOKEN_DECORATIONS } from './decorations';
 
-// 高亮只依赖 CodeMirror 与纯函数分词器；围栏、分词规则与 view/state 保持同一套实现。
+// 高亮只依赖 CodeMirror 与纯函数分词器；注册与重配由 editor/registry 统一负责。
 
-/**
- * 设置中语法高亮字段的类型扩展。
- * 用交叉类型补齐开关，避免改动共享设置类型的其他消费方。
- */
-export type EditorSettings = PlantumlSettings & { highlightEnabled: boolean };
-
-/** 只有显式 false 才关闭；缺失、旧版本数据或非法值一律视为开启 */
-export function isHighlightEnabled(settings: unknown): boolean {
-  if (!settings || typeof settings !== 'object') return true;
-  return (settings as { highlightEnabled?: unknown }).highlightEnabled !== false;
-}
-
-/** token 类别 → CSS 类名；plain 不产生装饰 */
-export const HIGHLIGHT_CLASSES: Readonly<Record<Exclude<TokenKind, 'plain'>, string>> = {
-  keyword: 'plantuml-hl-keyword',
-  directive: 'plantuml-hl-directive',
-  type: 'plantuml-hl-type',
-  arrow: 'plantuml-hl-arrow',
-  string: 'plantuml-hl-string',
-  comment: 'plantuml-hl-comment',
-  number: 'plantuml-hl-number',
-  stereotype: 'plantuml-hl-stereotype',
-};
-
-/** 预创建 mark 装饰，避免每行重复构造 */
-const TOKEN_DECORATIONS: Readonly<Record<TokenKind, Decoration | null>> = {
-  keyword: Decoration.mark({ class: HIGHLIGHT_CLASSES.keyword }),
-  directive: Decoration.mark({ class: HIGHLIGHT_CLASSES.directive }),
-  type: Decoration.mark({ class: HIGHLIGHT_CLASSES.type }),
-  arrow: Decoration.mark({ class: HIGHLIGHT_CLASSES.arrow }),
-  string: Decoration.mark({ class: HIGHLIGHT_CLASSES.string }),
-  comment: Decoration.mark({ class: HIGHLIGHT_CLASSES.comment }),
-  number: Decoration.mark({ class: HIGHLIGHT_CLASSES.number }),
-  stereotype: Decoration.mark({ class: HIGHLIGHT_CLASSES.stereotype }),
-  plain: null,
-};
-
-/** 读取当前是否启用高亮的回调；main.ts 注入以读取最新设置，切换后无需重建 ViewPlugin */
+/** 读取当前是否启用高亮的回调；由 registry 注入，切换后无需重建 ViewPlugin */
 const enabledReader = Facet.define<() => boolean, () => boolean>({
   combine: (readers) => readers[0] ?? (() => true),
 });
@@ -192,63 +150,11 @@ export const plantumlHighlightExtension: Extension = highlightViewPlugin;
 
 /**
  * 创建带开关读取器的高亮扩展。
- * 读取器每次重绘都会调用，因此 main.ts 只需在设置变化时重配 Compartment，
+ * 读取器每次重绘都会调用，因此 registry 只需在设置变化时重配 Compartment，
  * 新打开的编辑器也能读到最新设置，不会沿用注册时的旧值。
  */
 export function createPlantumlHighlightExtension(
   isEnabled: () => boolean = () => true,
 ): Extension {
   return [enabledReader.of(isEnabled), highlightViewPlugin];
-}
-
-// ---------------------------------------------------------------------------
-// 插件装配：注册 Compartment 并在设置变化时重配已打开编辑器
-// ---------------------------------------------------------------------------
-
-/** CM6 视图的最小结构；只用于派发 Compartment 重配，避免依赖 Obsidian 内部类型 */
-interface HighlightCodeMirror {
-  dispatch(spec: { effects: StateEffect<unknown> }): void;
-}
-
-/** 每个插件实例一个 Compartment；首帧注册与后续开关共用同一个身份 */
-const compartments = new WeakMap<Plugin, Compartment>();
-
-/**
- * 注册语法高亮扩展。
- * 由设置模块在 onload 阶段调用；Compartment 让关闭开关时能整体替换为空扩展。
- */
-export function registerPlantumlHighlight(plugin: Plugin): void {
-  if (compartments.has(plugin)) return;
-
-  installPlantumlHighlightStyles(plugin);
-
-  const compartment = new Compartment();
-  compartments.set(plugin, compartment);
-
-  const host = plugin as Plugin & {
-    registerEditorExtension?: (extension: Extension) => void;
-  };
-  host.registerEditorExtension?.(
-    compartment.of(createPlantumlHighlightExtension(() => isHighlightEnabled(plugin.settings))),
-  );
-}
-
-/** 按最新设置重配已打开编辑器；关闭时注入空扩展，确保 CodeMirror 移除全部装饰 */
-export function refreshPlantumlHighlight(plugin: Plugin): void {
-  const compartment = compartments.get(plugin);
-  if (!compartment) return;
-
-  const extension = isHighlightEnabled(plugin.settings)
-    ? createPlantumlHighlightExtension(() => isHighlightEnabled(plugin.settings))
-    : [];
-
-  plugin.app.workspace.iterateAllLeaves?.((leaf) => {
-    const view = (leaf.view as unknown as { editor?: { cm?: HighlightCodeMirror } }).editor?.cm;
-    if (!view) return;
-    try {
-      view.dispatch({ effects: compartment.reconfigure(extension) });
-    } catch {
-      // 编辑器已卸载或正在替换：忽略，下一次设置变更会重新同步
-    }
-  });
 }

@@ -3,24 +3,27 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 实现设置页：配置 jar/java 路径、预览模式、语法高亮与代码补全开关，触发环境检测并广播设置变更。
+ * @responsibility 实现设置页：配置 jar/java 路径、预览模式、编辑器功能开关与补全触发方式，触发环境检测并广播设置变更。
  */
 
 import { Notice, Platform, PluginSettingTab, Setting } from 'obsidian';
-import type { ButtonComponent, Plugin, TextComponent } from 'obsidian';
+import type { ButtonComponent, DropdownComponent, Plugin, TextComponent } from 'obsidian';
 import { NodeFileProbe } from './render/probe';
 import type { FileProbe } from './render/probe';
 import { NodeProcessRunner } from './render/process';
 import { DEFAULT_SETTINGS } from './types';
 import type { PlantumlSettings, PreviewMode, ProcessRunner } from './types';
-import { isHighlightEnabled, refreshPlantumlHighlight, registerPlantumlHighlight, type EditorSettings } from './editor/highlight';
-import {
-  readCompletionSettings, refreshPlantumlCompletion, registerPlantumlCompletion,
-  type CompletionSettings,
-} from './editor/completion';
+import { refreshEditorFeatures } from './editor/registry';
+import { editorSettingsEqual, normalizeEditorSettings } from './editor/shared/types';
 import { pickJarFile } from './settings/picker';
 import { detectEnvironment } from './settings/probe';
-import type { EnvironmentProbe, JavaProbe, JavaProbeState, JarProbe } from './settings/probe';
+import {
+  formatSize,
+  renderDiagnostics,
+  renderDiagnosticsBusy,
+  renderDiagnosticsFatal,
+  renderDiagnosticsIdle,
+} from './settings/diagnostics';
 
 export { detectEnvironment } from './settings/probe';
 export type {
@@ -31,15 +34,13 @@ export type {
   JarProbe,
 } from './settings/probe';
 
-/** 设置页使用的完整设置：基础设置、语法高亮与代码补全开关 */
-type PageSettings = EditorSettings & CompletionSettings;
 /** 设置页依赖；未注入的项使用桌面端默认实现，测试可全部替换 */
 export interface SettingsPageDeps {
   /** 进程启动器；「检测环境」用它执行 java/jar 版本探测 */
   processRunner?: ProcessRunner;
   /**
    * 渲染相关设置变更回调。主程序据此重启/重建 renderer，并通知已打开视图切换呈现方式。
-   * 仅在路径或预览模式变化时触发；语法高亮与代码补全由本模块自行重配，不重启渲染进程。
+   * 仅在路径或预览模式变化时触发；编辑器功能由 registry 重配，不重启渲染进程。
    */
   onSettingsChange?: (next: PlantumlSettings, prev: PlantumlSettings) => void | Promise<void>;
   /** 文件探测；测试注入以避免真实读盘 */
@@ -62,6 +63,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
   private jarInput: TextComponent | null = null;
   private javaInput: TextComponent | null = null;
   private detectButton: ButtonComponent | null = null;
+  private completionModeDropdown: DropdownComponent | null = null;
   private diagnosticsEl: HTMLElement | null = null;
   private jarStatusEl: HTMLElement | null = null;
   private detecting = false;
@@ -132,7 +134,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
       });
 
     this.diagnosticsEl = containerEl.createDiv({ cls: 'plantuml-settings-diagnostics' });
-    this.renderIdle(settings);
+    renderDiagnosticsIdle(this.diagnosticsEl, settings.jarPath);
 
     containerEl.createEl('p', {
       cls: 'setting-item-description',
@@ -156,12 +158,51 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl).setName('编辑器').setHeading();
-    this.addEditorToggle(containerEl, '语法高亮', '为 plantuml/puml 围栏内的关键字、类型、箭头等着色；关闭后移除全部装饰。',
-      settings.highlightEnabled, (value) => { void this.commit({ highlightEnabled: value }); });
-    this.addEditorToggle(containerEl, '代码补全', '在 plantuml/puml 围栏内提示关键字、片段、别名与 skinparam 参数；关闭后不注册补全扩展。',
-      settings.completionEnabled, (value) => { void this.commit({ completionEnabled: value }); });
-    this.addEditorToggle(containerEl, '自动弹出补全', '输入时自动显示候选；关闭后仍可用 Ctrl+Space 手动触发。',
-      settings.completionAuto, (value) => { void this.commit({ completionAuto: value }); });
+    this.addEditorToggle(
+      containerEl,
+      '语法高亮',
+      '为 plantuml/puml 围栏内的关键字、类型、箭头等着色；关闭后移除全部装饰。',
+      settings.editor.highlight.enabled,
+      (value) => {
+        void this.commit((current) => ({
+          editor: { ...current.editor, highlight: { enabled: value } },
+        }));
+      },
+    );
+    this.addEditorToggle(
+      containerEl,
+      '代码补全',
+      '在 plantuml/puml 围栏内提示关键字、片段、别名与 skinparam 参数；关闭后 Ctrl+Space 也不可用。',
+      settings.editor.completion.enabled,
+      (value) => {
+        void this.commit((current) => ({
+          editor: { ...current.editor, completion: { ...current.editor.completion, enabled: value } },
+        })).then(() => {
+          // 下拉不是功能开关：补全关闭时保留当前触发方式，只禁用控件
+          this.completionModeDropdown?.setDisabled?.(!value);
+        });
+      },
+    );
+
+    new Setting(containerEl)
+      .setName('补全触发方式')
+      .setDesc('自动弹出会随输入显示候选；仅 Ctrl+Space 只在显式触发时显示。补全关闭时此项不生效。')
+      .addDropdown((dropdown) => {
+        this.completionModeDropdown = dropdown;
+        dropdown
+          .addOption('auto', '自动弹出 + Ctrl+Space')
+          .addOption('manual', '仅 Ctrl+Space')
+          .setValue(settings.editor.completion.autoPopup ? 'auto' : 'manual')
+          .onChange((value) => {
+            void this.commit((current) => ({
+              editor: {
+                ...current.editor,
+                completion: { ...current.editor.completion, autoPopup: value === 'auto' },
+              },
+            }));
+          });
+        dropdown.setDisabled?.(!settings.editor.completion.enabled);
+      });
 
     void this.refreshJarStatus();
   }
@@ -194,11 +235,15 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
 
   /**
    * 合并写入并持久化设置。
-   * 路径或预览模式变化时调用 onSettingsChange；高亮/补全开关只重配编辑器扩展。
+   * 路径或预览模式变化时调用 onSettingsChange；编辑器功能变化时只调用 registry 重配。
+   * patch 支持 updater，避免闭包持有渲染时的旧快照覆盖刚提交的其它字段。
    */
-  private async commit(patch: Partial<PageSettings>): Promise<void> {
+  private async commit(
+    patch: Partial<PlantumlSettings> | ((current: PlantumlSettings) => Partial<PlantumlSettings>),
+  ): Promise<void> {
     const previous = readSettings(this.plugin.settings);
-    const next = normalizeSettings({ ...previous, ...patch });
+    const resolved = typeof patch === 'function' ? patch(previous) : patch;
+    const next = normalizeSettings({ ...previous, ...resolved });
     if (sameSettings(previous, next)) return;
 
     this.plugin.settings = next;
@@ -222,11 +267,9 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
       }
     }
 
-    if (next.highlightEnabled !== previous.highlightEnabled) {
-      refreshPlantumlHighlight(this.plugin);
-    }
-    if (next.completionEnabled !== previous.completionEnabled || next.completionAuto !== previous.completionAuto) {
-      refreshPlantumlCompletion(this.plugin);
+    // 编辑器功能与渲染进程无关：只重配 Compartment，不影响已渲染块
+    if (!editorSettingsEqual(previous.editor, next.editor)) {
+      refreshEditorFeatures(this.plugin);
     }
   }
 
@@ -256,7 +299,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     if (this.detecting) return;
     this.detecting = true;
     this.detectButton?.setDisabled(true).setButtonText('检测中…');
-    this.renderBusy();
+    renderDiagnosticsBusy(this.diagnosticsEl);
 
     try {
       const persisted = readSettings(this.plugin.settings);
@@ -265,10 +308,10 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
         jarPath: this.jarInput?.getValue() ?? persisted.jarPath,
         fileProbe: this.fileProbe,
       });
-      this.renderProbe(probe);
+      renderDiagnostics(this.diagnosticsEl, probe);
     } catch (error) {
       // detectEnvironment 设计为不抛；这里是最后的防御，保证界面不崩
-      this.renderFatal(errorMessage(error));
+      renderDiagnosticsFatal(this.diagnosticsEl, errorMessage(error));
     } finally {
       this.detecting = false;
       this.detectButton?.setDisabled(false).setButtonText('检测环境');
@@ -297,137 +340,6 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     else if (info.size <= 0) status = '状态：文件为空';
     element.setText(status);
   }
-
-  private renderIdle(settings: PlantumlSettings): void {
-    const element = this.diagnosticsEl;
-    if (!element) return;
-    element.empty();
-    element.createEl('div', {
-      cls: 'setting-item-description',
-      text: settings.jarPath
-        ? '尚未检测。点击“检测环境”验证 Java 与 jar 是否可用。'
-        : '尚未检测，且未配置 jar，不会尝试渲染。点击“检测环境”验证 Java 环境。',
-    });
-  }
-
-  private renderBusy(): void {
-    const element = this.diagnosticsEl;
-    if (!element) return;
-    element.empty();
-    element.createEl('div', { cls: 'setting-item-description', text: '正在检测 Java 与 jar…' });
-  }
-  private renderFatal(message: string): void {
-    const element = this.diagnosticsEl;
-    if (!element) return;
-    element.empty();
-    this.appendLine(element, '检测', `失败：${message}`, 'error');
-  }
-  private renderProbe(probe: EnvironmentProbe): void {
-    const element = this.diagnosticsEl;
-    if (!element) return;
-    element.empty();
-    this.appendLine(element, '环境', probe.ok ? '可用' : '不可用', probe.ok ? 'ok' : 'error');
-    this.renderJava(probe.java);
-    this.renderJar(probe.jar);
-  }
-
-  private renderJava(java: JavaProbe): void {
-    const element = this.diagnosticsEl;
-    if (!element) return;
-
-    if (java.found) {
-      const version = java.version ? `Java ${java.version}` : '已找到（无法解析版本）';
-      this.appendLine(element, 'Java', version, java.warning ? 'warn' : 'ok');
-      if (java.warning) {
-        element.createEl('div', { cls: 'setting-item-description', text: java.warning });
-      }
-      return;
-    }
-
-    const labels: Record<JavaProbeState, string> = {
-      ok: '可用',
-      missing: '未找到',
-      'not-executable': '已找到但无法执行',
-      timeout: '检测超时',
-      failed: '检测失败',
-    };
-    const detail = java.error ? `：${java.error}` : '';
-    this.appendLine(element, 'Java', `${labels[java.state]}（${java.command}）${detail}`, 'error');
-
-    if (java.state === 'missing') {
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: '请安装 JRE 11 或更高版本（推荐 17），或在“Java 可执行文件路径”填写完整路径；保存后会自动重试。',
-      });
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: '常见路径：/usr/bin/java、/opt/homebrew/opt/openjdk/bin/java、C:\\Program Files\\Java\\jdk-17\\bin\\java.exe',
-      });
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: 'macOS 从 Finder/Dock 启动时 PATH 可能不包含 JDK，建议直接填写 java 的完整路径。',
-      });
-    } else if (java.state === 'not-executable') {
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: '请检查文件权限（macOS/Linux 可执行 chmod +x），或改填其他 java 路径。',
-      });
-    }
-  }
-
-  private renderJar(jar: JarProbe): void {
-    const element = this.diagnosticsEl;
-    if (!element) return;
-
-    if (!jar.configured) {
-      this.appendLine(element, 'jar', '未配置，已跳过渲染与版本校验', 'warn');
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: '请在上方“PlantUML jar 路径”选择或粘贴 plantuml.jar；插件不会自动下载 jar。',
-      });
-      return;
-    }
-
-    if (!jar.ok) {
-      const value = jar.exists
-        ? `不可用：${jar.error ?? '未知原因'}`
-        : `文件不存在，未尝试渲染：${jar.path}`;
-      this.appendLine(element, 'jar', value, 'error');
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: '请确认路径正确；含空格或中文的路径可直接使用，无需转义或引号。',
-      });
-      return;
-    }
-
-    const size = formatSize(jar.size);
-    const summary = jar.version ? `PlantUML ${jar.version}（${size}）` : `文件可用（${size}）`;
-    this.appendLine(element, 'jar', summary, jar.error ? 'warn' : 'ok');
-
-    if (!jar.attempted) {
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: `未执行 jar 版本校验：${jar.error ?? '需要可用的 Java。'}`,
-      });
-    } else if (jar.error) {
-      element.createEl('div', {
-        cls: 'setting-item-description',
-        text: `版本校验未通过：${jar.error}`,
-      });
-    }
-  }
-
-  private appendLine(
-    container: HTMLElement,
-    label: string,
-    value: string,
-    tone: 'ok' | 'warn' | 'error',
-  ): void {
-    const line = container.createDiv({ cls: 'plantuml-settings-diagnostics-line' });
-    line.createSpan({ text: `${label}：` });
-    const cls = tone === 'ok' ? 'mod-success' : tone === 'warn' ? 'mod-warning' : 'mod-error';
-    line.createSpan({ cls, text: value });
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -439,9 +351,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
  * 主程序完成依赖装配后应调用本函数；registerSettings 是模块契约的兼容入口。
  */
 export function registerSettingsWithDeps(plugin: Plugin, deps: SettingsPageDeps = {}): void {
-  // 高亮与补全扩展随设置模块一起装配，main.ts 只需保留现有 registerSettings 调用
-  registerPlantumlHighlight(plugin);
-  registerPlantumlCompletion(plugin);
+  // 编辑器功能由 main.ts 通过 registerEditorFeatures 注册，本模块只负责设置读写与重配通知
   plugin.addSettingTab(new LocalPlantumlSettingTab(plugin, deps));
 }
 
@@ -450,26 +360,26 @@ export function registerSettings(plugin: Plugin, deps: SettingsPageDeps = {}): v
   registerSettingsWithDeps(plugin, deps);
 }
 
-/** 读取插件设置并纠正非法值；plugin.settings 在骨架期是 unknown */
-function readSettings(raw: unknown): PageSettings {
-  const source = (raw && typeof raw === 'object' ? raw : {}) as Partial<PlantumlSettings>;
+/** 读取插件设置并纠正非法值；旧 flat 键由 normalizeEditorSettings 迁移 */
+function readSettings(raw: unknown): PlantumlSettings {
+  const source = (raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? raw
+    : {}) as Partial<PlantumlSettings>;
   return normalizeSettings({
     jarPath: typeof source.jarPath === 'string' ? source.jarPath : DEFAULT_SETTINGS.jarPath,
     javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
     previewMode: toPreviewMode(source.previewMode),
-    highlightEnabled: isHighlightEnabled(source),
-    ...readCompletionSettings(source),
+    editor: normalizeEditorSettings(raw),
   });
 }
 
 /** 归一化：去掉路径首尾空白（内部空格/中文保留），枚举值回落到 floating */
-function normalizeSettings(settings: PageSettings): PageSettings {
+function normalizeSettings(settings: PlantumlSettings): PlantumlSettings {
   return {
     jarPath: settings.jarPath.trim(),
     javaPath: settings.javaPath.trim(),
     previewMode: toPreviewMode(settings.previewMode),
-    highlightEnabled: isHighlightEnabled(settings),
-    ...readCompletionSettings(settings),
+    editor: normalizeEditorSettings(settings),
   };
 }
 
@@ -477,18 +387,11 @@ function toPreviewMode(value: unknown): PreviewMode {
   return value === 'native' ? 'native' : 'floating';
 }
 
-function sameSettings(left: PageSettings, right: PageSettings): boolean {
+function sameSettings(left: PlantumlSettings, right: PlantumlSettings): boolean {
   return left.jarPath === right.jarPath
     && left.javaPath === right.javaPath
     && left.previewMode === right.previewMode
-    && left.highlightEnabled === right.highlightEnabled
-    && left.completionEnabled === right.completionEnabled && left.completionAuto === right.completionAuto;
-}
-
-function formatSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${bytes} B`;
+    && editorSettingsEqual(left.editor, right.editor);
 }
 
 function errorMessage(error: unknown): string {
