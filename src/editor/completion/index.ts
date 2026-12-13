@@ -7,15 +7,18 @@
  */
 
 import {
+  acceptCompletion,
   autocompletion,
   closeCompletion,
   completionStatus,
   currentCompletions,
+  moveCompletionSelection,
   pickedCompletion,
+  startCompletion,
 } from '@codemirror/autocomplete';
 import type { CompletionSource } from '@codemirror/autocomplete';
-import type { Extension, Transaction } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Prec, type Extension, type Transaction } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
 import { debug, getLastCompletion, log } from '../../diagnostics/logger';
 import { isViewComposing } from '../composition';
 import { normalizeEditorSettings } from '../shared/types';
@@ -172,9 +175,40 @@ function createCompletionPopupWatcher(): Extension {
 }
 
 /**
+ * 补全键位扩展。
+ * 关闭 autocompletion 默认键位后，由本扩展接管：Tab 接受、Ctrl-Space 触发、
+ * Escape 关闭、方向键/翻页键移动选中项。
+ * Enter 不绑定 acceptCompletion：弹窗打开时只关闭弹窗并返回 false，
+ * 让默认 Enter 继续插入换行；成员行续行仍由 indent feature 处理。
+ */
+export function createCompletionKeymap(): Extension {
+  return Prec.highest(keymap.of([
+    // 无弹窗时 acceptCompletion 返回 false，Tab 交回默认缩进 / 片段跳转
+    { key: 'Tab', run: acceptCompletion },
+    { key: 'Ctrl-Space', run: startCompletion },
+    { key: 'Escape', run: closeCompletion },
+    { key: 'ArrowDown', run: moveCompletionSelection(true) },
+    { key: 'ArrowUp', run: moveCompletionSelection(false) },
+    { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
+    { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
+    // Enter 永不接受候选；关闭弹窗后仍返回 false，保持换行语义
+    {
+      key: 'Enter',
+      run: (view) => {
+        if (completionStatus(view.state) !== 'active') return false;
+        closeCompletion(view);
+        return false;
+      },
+    },
+  ]));
+}
+
+/**
  * 创建补全扩展。
  * activateOnTyping 固定为 true；「仅 Ctrl+Space」在补全源内按 context.explicit 判定，
  * 因此新打开的编辑器不会沿用注册时的旧开关形态。
+ * defaultKeymap 关闭 CodeMirror 默认 completionKeymap（其 Enter 会接受候选），
+ * 改由 createCompletionKeymap 接管补全相关键位。
  */
 export function createPlantumlCompletionExtension(
   getSettings: () => unknown = () => DEFAULT_COMPLETION_SETTINGS,
@@ -183,7 +217,9 @@ export function createPlantumlCompletionExtension(
     autocompletion({
       override: [createPlantumlCompletionSource(getSettings)],
       activateOnTyping: true,
+      defaultKeymap: false,
     }),
+    createCompletionKeymap(),
     createCompletionPopupWatcher(),
   ];
 }

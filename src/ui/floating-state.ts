@@ -38,11 +38,11 @@ export interface FloatingState {
 /** 视口边缘留白（px） */
 export const FLOATING_VIEWPORT_MARGIN = 8;
 
-/** 浮窗默认宽度（px） */
-export const DEFAULT_FLOATING_WIDTH = 420;
+/** 浮窗默认宽度（px）：v2 无标题布局的根节点宽度 */
+export const DEFAULT_FLOATING_WIDTH = 520;
 
-/** 浮窗默认高度（px） */
-export const DEFAULT_FLOATING_HEIGHT = 300;
+/** 浮窗默认高度（px）：v2 无标题布局的根节点高度 */
+export const DEFAULT_FLOATING_HEIGHT = 360;
 
 /** 浮窗最小宽度（px）：再窄工具栏与图片都不可用 */
 export const MIN_FLOATING_WIDTH = 320;

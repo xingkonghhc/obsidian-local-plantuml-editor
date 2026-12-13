@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 实现设置页：配置 jar/java 路径、预览模式、编辑器功能开关与补全触发方式，触发环境检测并广播设置变更。
+ * @responsibility 实现设置页：配置渲染环境、预览、外观、编辑器与诊断，并提供帮助与反馈入口。
  */
 
 import { Notice, Platform, PluginSettingTab, Setting } from 'obsidian';
@@ -28,6 +28,7 @@ import {
   renderDiagnosticsFatal,
   renderDiagnosticsIdle,
 } from './settings/diagnostics';
+import { renderFeedbackSection } from './feedback/settings-section';
 
 export { detectEnvironment } from './settings/probe';
 export type {
@@ -271,6 +272,12 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
           new Notice('诊断日志已清空。');
         });
       });
+
+    // E. 帮助与反馈：摘要只含版本、平台与开关，不含 jar/Java 路径与笔记正文
+    renderFeedbackSection(containerEl, {
+      manifestVersion: this.plugin.manifest.version,
+      getSettings: () => readSettings(this.plugin.settings),
+    });
 
     void this.refreshJarStatus();
   }

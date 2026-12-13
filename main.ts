@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 插件组合根：创建渲染内核与进程依赖，按顺序装配设置页、查看器、浮窗、代码块处理与导出，并在卸载时释放资源。
+ * @responsibility 插件组合根：创建渲染内核与进程依赖，按顺序装配设置页、查看器、浮窗、代码块处理、导出与反馈命令，并在卸载时释放资源。
  */
 
 import path from 'node:path';
@@ -26,6 +26,7 @@ import { clear as clearLog, configure as configureLogger, flush as flushLogger, 
 import { normalizeDiagnosticsSettings } from './src/diagnostics/settings';
 import { openLogFile } from './src/settings/diagnostics-log';
 import { applyInlineAlign, clearInlineAlign, normalizeInlineAppearance } from './src/appearance/inline-align';
+import { createFeedbackActions } from './src/feedback/host';
 
 
 /** PlantUML Local Editor 插件入口；main.ts 只做装配，不承载业务逻辑 */
@@ -117,6 +118,26 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       callback: () => {
         clearLog();
         new Notice('诊断日志已清空。');
+      },
+    });
+
+    // 9. 问题反馈：命令面板与设置页共用同一套诊断摘要，入口不预填任何本地信息
+    const feedback = createFeedbackActions({
+      manifestVersion: this.manifest.version,
+      getSettings: () => this.settings,
+    });
+    this.addCommand({
+      id: 'report-issue',
+      name: '反馈问题',
+      callback: () => {
+        void feedback.openIssue();
+      },
+    });
+    this.addCommand({
+      id: 'copy-diagnostic-info',
+      name: '复制诊断信息',
+      callback: () => {
+        void feedback.copyDiagnostics();
       },
     });
   }

@@ -90,9 +90,14 @@ export function fitScale(image: Size, viewport: Size, padding: number = FIT_PADD
   return clampScale(Math.min(availableWidth / image.width, availableHeight / image.height));
 }
 
-/** 适应窗口并居中；视口尺寸不变时与 1:1 的结果互不干扰 */
-export function toFit(state: ZoomState, image: Size, viewport: Size): ZoomState {
-  const scale = fitScale(image, viewport);
+/** 适应窗口并居中；padding 可覆盖默认留白，浮窗传入画布内边距 */
+export function toFit(
+  state: ZoomState,
+  image: Size,
+  viewport: Size,
+  padding: number = FIT_PADDING,
+): ZoomState {
+  const scale = fitScale(image, viewport, padding);
   return {
     scale,
     tx: (viewport.width - image.width * scale) / 2,
@@ -142,11 +147,11 @@ export class ZoomModel {
     return { ...this.currentState };
   }
 
-  /** 按视口与内容尺寸适应窗口，并记为本轮重置基准 */
-  fit(viewport: Size, content: Size): ZoomState {
+  /** 按视口与内容尺寸适应窗口，并记为本轮重置基准；padding 默认沿用查看器留白 */
+  fit(viewport: Size, content: Size, padding: number = FIT_PADDING): ZoomState {
     this.viewport = { width: viewport.width, height: viewport.height };
     this.content = { width: content.width, height: content.height };
-    return this.commit(toFit(this.currentState, this.content, this.viewport), true);
+    return this.commit(toFit(this.currentState, this.content, this.viewport, padding), true);
   }
 
   /** 以视口中心为锚切到 1:1 */

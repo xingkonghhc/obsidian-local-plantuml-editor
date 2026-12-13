@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 绑定浮窗头部拖动位置的指针手势，负责起始快照、位置夹紧与拖动态样式。
+ * @responsibility 绑定浮窗顶部拖动条的指针手势，负责起始快照、位置夹紧与拖动态样式。
  */
 
 import {
@@ -14,7 +14,7 @@ import {
 } from './floating-state';
 import { isInteractiveTarget } from './floating-dom';
 
-/** 头部拖动所需的最小依赖；视图只提供测量与写回 */
+/** 顶部拖动条所需的最小依赖；视图只提供测量与写回 */
 export interface FloatingDragOptions {
   /** 当前记忆位置；null 时按默认锚点开始 */
   getPosition: () => FloatingPosition | null;
@@ -26,7 +26,7 @@ export interface FloatingDragOptions {
   onMove: (position: FloatingPosition) => void;
 }
 
-/** 头部拖动时的起始快照 */
+/** 拖动时的起始快照 */
 interface DragSession {
   pointerId: number;
   startX: number;
@@ -42,11 +42,11 @@ export interface FloatingDragHandle {
 }
 
 /**
- * 在 header 上绑定拖动；返回句柄。
+ * 在顶部拖动条上绑定拖动；返回句柄。
  * 拖动的落点由调用方写回 DOM 与状态机，模块本身不触碰样式。
  */
 export function attachFloatingDrag(
-  header: HTMLElement,
+  strip: HTMLElement,
   host: HTMLElement,
   options: FloatingDragOptions,
 ): FloatingDragHandle {
@@ -58,7 +58,7 @@ export function attachFloatingDrag(
     session = null;
     host.classList.remove('is-dragging');
     try {
-      header.releasePointerCapture(pointerId);
+      strip.releasePointerCapture(pointerId);
     } catch {
       // 已自动释放时忽略
     }
@@ -80,7 +80,7 @@ export function attachFloatingDrag(
     };
     host.classList.add('is-dragging');
     try {
-      header.setPointerCapture(event.pointerId);
+      strip.setPointerCapture(event.pointerId);
     } catch {
       // 指针已失效时退化为普通冒泡事件
     }
@@ -104,18 +104,18 @@ export function attachFloatingDrag(
     cancel();
   };
 
-  header.addEventListener('pointerdown', onPointerDown);
-  header.addEventListener('pointermove', onPointerMove);
-  header.addEventListener('pointerup', onPointerEnd);
-  header.addEventListener('pointercancel', onPointerEnd);
+  strip.addEventListener('pointerdown', onPointerDown);
+  strip.addEventListener('pointermove', onPointerMove);
+  strip.addEventListener('pointerup', onPointerEnd);
+  strip.addEventListener('pointercancel', onPointerEnd);
 
   return {
     cancel,
     detach: () => {
-      header.removeEventListener('pointerdown', onPointerDown);
-      header.removeEventListener('pointermove', onPointerMove);
-      header.removeEventListener('pointerup', onPointerEnd);
-      header.removeEventListener('pointercancel', onPointerEnd);
+      strip.removeEventListener('pointerdown', onPointerDown);
+      strip.removeEventListener('pointermove', onPointerMove);
+      strip.removeEventListener('pointerup', onPointerEnd);
+      strip.removeEventListener('pointercancel', onPointerEnd);
       cancel();
     },
   };

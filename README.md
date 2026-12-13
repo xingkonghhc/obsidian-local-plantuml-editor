@@ -28,9 +28,9 @@ On top of rendering, it adds the feedback a diagram-heavy vault needs: a floatin
 
 ![plantuml 代码块旁显示浮窗渲染图 / a floating preview next to a plantuml block](assets/screens/hero.png)
 
-When the cursor sits inside a `plantuml` block in Live Preview, a floating window shows the diagram beside your source. Rendering starts 500 ms after you stop typing (300 ms in other contexts), the previous image stays visible until the new one arrives, the window can be resized from its corner, and the diagram is fitted to the window when it opens.
+When the cursor sits inside a `plantuml` block in Live Preview, a floating window shows the diagram beside your source. There is no title bar: the diagram fills the window, and the controls stay out of sight until you need them. Hover the window to fade in a drag strip along the top, a close button in the top-right, and a toolbar at the bottom center with fit, 1:1, reset, copy, the viewer, and the zoom percentage; each new stay also reveals the controls once for a moment. Drag the top strip to move the window, drag the bottom-right corner to resize it, and press the close button or Esc (with the pointer over the window or focus inside it) to hide it for the current stay. Rendering starts 500 ms after you stop typing (300 ms in other contexts), the previous image stays visible until the new one arrives, and the diagram is fitted to the window when it opens.
 
-在实时预览（Live Preview）中把光标放进 `plantuml` 代码块，浮窗会在旁边显示当前源码对应的图。停止输入 500ms 后开始渲染（其他场景 300ms），新结果返回前保留上一版图；拖动右下角可调整大小，打开时默认适应窗口。
+在实时预览（Live Preview）中把光标放进 `plantuml` 代码块，浮窗会在旁边显示当前源码对应的图。浮窗没有标题栏：图占满整个窗口，控件平时隐去。鼠标移入浮窗后，顶部拖动条、右上角关闭按钮与底部居中的工具栏淡入；工具栏包含「适应窗口」「1:1」「重置」、复制、查看器与缩放百分比，每次重新停留时还会短暂显示一次控件。拖住顶部拖动条可移动浮窗，拖动右下角可调整大小；指针在窗内或焦点在浮窗上时按 Esc，或点右上角，可关闭本次停留的浮窗。停止输入 500ms 后开始渲染（其他场景 300ms），新结果返回前保留上一版图；打开时默认适应窗口。
 
 ### 2. 语法高亮 · Syntax highlighting
 
@@ -44,19 +44,19 @@ Inside `plantuml` and `puml` fences, eight token classes are colored: keywords, 
 
 ![箭头后弹出补全列表 / completion list after an arrow](assets/screens/completion.svg)
 
-Completion appears only inside `plantuml` / `puml` fences: the fence lines themselves, other code blocks, and the text around them never show candidates. On a content line it suggests keywords, types and common snippets, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type. By default they appear as you type and can also be summoned with Ctrl+Space; set the trigger to Ctrl+Space only for a quieter editor.
+Completion appears only inside `plantuml` / `puml` fences: the fence lines themselves, other code blocks, and the text around them never show candidates. On a content line it suggests keywords, types and common snippets, `skinparam` parameter names after `skinparam `, preprocessor directives after `!`, and aliases declared with `as` in the current block. Candidates are ordered by diagram type. By default they appear as you type and can also be summoned with Ctrl+Space; set the trigger to Ctrl+Space only for a quieter editor. While the list is open, Tab accepts the highlighted candidate and Enter never does: Enter closes the list and inserts a newline, so the key keeps its usual "start a new line" meaning. Arrow keys and Page Up / Page Down move the selection. With no list open, Tab keeps its normal indent and snippet-placeholder behavior.
 
 Auto-popup also stops at the diagram body: it fires only inside a fenced block that has a closing fence and only while the cursor has not moved past the last `@end...` line. Past `@enduml`, and in a block whose fence is never closed, typing does not open the list; Ctrl+Space still does.
 
-补全只在 `plantuml` / `puml` 代码块内出现：开闭围栏行、其他语言的代码块以及代码块之外的正文都不会弹出候选。在内容行补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，默认随输入自动弹出，也可按 Ctrl+Space 手动触发；把触发方式改为「仅 Ctrl+Space」后，只在按键时出现候选。
+补全只在 `plantuml` / `puml` 代码块内出现：开闭围栏行、其他语言的代码块以及代码块之外的正文都不会弹出候选。在内容行补关键字、类型与常用片段；`skinparam ` 后补参数名，`!` 后补预处理指令，`as ` 后补当前代码块的别名。候选按图类型排序，默认随输入自动弹出，也可按 Ctrl+Space 手动触发；把触发方式改为「仅 Ctrl+Space」后，只在按键时出现候选。列表打开时，Tab 接受高亮候选，Enter 不接受：Enter 只关闭列表并插入换行，始终保留「另起一行」的含义；方向键与 Page Up / Page Down 移动选中项。列表未打开时，Tab 仍是默认缩进与片段占位符跳转。
 
 自动弹出还以图体为界：只在围栏已闭合、且光标尚未越过最后一个 `@end...` 行时生效。越过 `@enduml` 之后、以及围栏一直未闭合的代码块，输入时不再自动弹出；Ctrl+Space 手动触发仍然可用。
 
 #### 类图成员行 · Class member lines
 
-A class member line starts with a visibility marker (`+`, `-`, `#`, `~`). Typing on such a line does not open the popup, so `+name` no longer collides with keywords such as `namespace`; press Ctrl+Space when you do want candidates there. Enter on a member line only starts a new line with the same leading whitespace — no list marker, no extra indentation — and it does not accept the highlighted suggestion; press Ctrl+Space to open the list and click the candidate you want. This indentation is always on and has no setting.
+A class member line starts with a visibility marker (`+`, `-`, `#`, `~`). Typing on such a line does not open the popup, so `+name` no longer collides with keywords such as `namespace`; press Ctrl+Space when you do want candidates there. Enter on a member line only starts a new line with the same leading whitespace — no list marker, no extra indentation; press Ctrl+Space to open the list, then press Tab or click to accept the candidate you want. This indentation is always on and has no setting.
 
-类图成员行以可见性修饰符（`+`、`-`、`#`、`~`）开头。在这类行上输入不会自动弹出候选，因此 `+name` 不会误撞 `namespace` 等关键字；需要候选时按 Ctrl+Space。成员行按回车只另起一行并沿用该行的前导缩进：不插入列表标记、不多缩进，也不会接受高亮候选；确实要用候选时按 Ctrl+Space 打开列表再点选。该缩进行为始终启用，没有设置项。
+类图成员行以可见性修饰符（`+`、`-`、`#`、`~`）开头。在这类行上输入不会自动弹出候选，因此 `+name` 不会误撞 `namespace` 等关键字；需要候选时按 Ctrl+Space。成员行按回车只另起一行并沿用该行的前导缩进：不插入列表标记、不多缩进；确实要用候选时按 Ctrl+Space 打开列表，再用 Tab 接受或点选。该缩进行为始终启用，没有设置项。
 
 ### 4. 查看器 · Full-screen viewer
 
@@ -86,9 +86,9 @@ A failed render becomes an error card with the line number, the reason, and the 
 
 ![插件设置页 / plugin settings page](assets/screens/settings.svg)
 
-Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, inline image alignment, the syntax highlighting and completion switches, the completion trigger mode, and the diagnostics controls all apply immediately and save automatically.
+Pick the jar with a file dialog or paste its path, point to a Java binary only if Obsidian cannot find one, and run the environment check to confirm both. Preview mode, inline image alignment, the syntax highlighting and completion switches, the completion trigger mode, and the diagnostics controls all apply immediately and save automatically. The 帮助与反馈 group at the end opens the issue page and copies diagnostic information.
 
-用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、内联图对齐、语法高亮与代码补全两个开关、补全触发方式以及诊断日志设置都即时生效、自动保存。
+用文件选择器选中 jar，或直接粘贴路径；Obsidian 找不到 Java 时再填写 Java 可执行文件路径，并用「检测环境」确认两者可用。预览模式、内联图对齐、语法高亮与代码补全两个开关、补全触发方式以及诊断日志设置都即时生效、自动保存。页面末尾的「帮助与反馈」分组可提交问题或复制诊断信息。
 
 ## 编辑与渲染时机 · When rendering runs
 
@@ -257,7 +257,7 @@ Bob --> Alice: Hi
 | 预览模式 / Preview mode | 浮窗 / floating | 浮窗模式边写边看；原生模式在光标离开代码块后于内联位置出图。 |
 | 内联图对齐 / Inline image alignment | 靠左 / left | 阅读视图与实时预览中内联图的水平位置：「靠左」「居中」「靠右」。只影响内联图，浮窗与查看器不受影响。 |
 | 语法高亮 / Syntax highlighting | 开 / on | 为围栏内的 8 类 token 着色；关闭后立即移除全部装饰，已打开的编辑器无需重开。 |
-| 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数；关闭后不提供候选，Ctrl+Space 也不可用。 |
+| 代码补全 / Completion | 开 / on | 提示关键字、类型、片段、别名与 `skinparam` 参数；列表打开时 Tab 接受候选、Enter 换行；关闭后不提供候选，Ctrl+Space 也不可用。 |
 | 补全触发方式 / Completion trigger | 自动弹出 + Ctrl+Space / Auto + Ctrl+Space | 补全开启时生效：「自动弹出 + Ctrl+Space」随输入弹出候选，也可按 Ctrl+Space；「仅 Ctrl+Space」只在按键时弹出。关闭补全时保留当前选择，但下拉不可操作。 |
 | 启用诊断日志 / Diagnostics | 开 / on | 把关键 IME、补全与渲染事件写入 `logs/ime.log`（JSONL）；关闭后不再写文件。 |
 | 记录详细字段 / Detailed log fields | 关 / off | 写入更细的调试字段（含补全候选标签）；仍不记录笔记正文、绝对路径与 jar/Java 路径。 |
@@ -266,6 +266,20 @@ Bob --> Alice: Hi
 Syntax highlighting and completion are two independent switches. Changes save automatically and take effect in open editors immediately; the trigger mode is a sub-option of completion, not a third switch. Member-line indentation is not a switch either — it is always on. Diagnostics settings also save automatically; the detail toggle changes only what is written to the log, not how diagrams render. Inline image alignment (left by default) also applies immediately and reuses the rendered result, so changing it never triggers a new render.
 
 语法高亮与代码补全是两个独立开关，修改后自动保存并立即作用于已打开的编辑器。补全触发方式是代码补全的子选项，不是第三个功能开关。成员行回车缩进同样不是开关，始终启用。诊断日志设置同样自动保存；「记录详细字段」只改变日志内容，不影响渲染。内联图对齐（默认靠左）同样即时生效、无需重新渲染，只调整阅读视图与实时预览中的内联图位置。
+
+## 反馈问题 · Reporting a problem
+
+Bugs and feature requests go to [GitHub Issues](https://github.com/xingkonghhc/obsidian-local-plantuml-editor/issues). In Obsidian, open Settings → PlantUML Local Editor → 帮助与反馈 and choose 提交问题, or run the 反馈问题 command; both open a blank new-issue page. The plugin pre-fills nothing and uploads nothing.
+
+For rendering, completion, or IME problems, include the diagnostic information: choose 复制诊断信息 in the same group, or run the command of the same name. The copied Markdown summary lists the plugin version, Obsidian version, platform, preview mode, inline alignment, highlighting and completion state, diagnostics state, and the log path. It never contains the jar/Java path or note text.
+
+Attach the diagnostic log when the problem involves rendering or completion. It lives at `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log`, with `ime.1.log` and `ime.2.log` as rotated copies. Logs stay on your device unless you attach them; they hold hashes, counts, booleans, enums, and timings, not note text. Turn on 记录详细字段 before reproducing, and turn it off afterwards.
+
+发现缺陷或想提功能建议时，请到 [GitHub Issues](https://github.com/xingkonghhc/obsidian-local-plantuml-editor/issues)。在 Obsidian 中打开「设置 → PlantUML Local Editor → 帮助与反馈」，点「提交问题」，或运行命令「反馈问题」；两者都只打开空白的新建 Issue 页面，不预填、也不上传任何本地信息。
+
+渲染、补全或输入法相关的问题，请附上诊断信息：在同一分组点「复制诊断信息」，或运行同名命令。复制出的 Markdown 摘要包含插件版本、Obsidian 版本、平台、预览模式、内联图对齐、高亮与补全状态、诊断日志状态与日志路径，不含 jar/Java 路径，也不含笔记正文。
+
+问题涉及渲染或补全时，请一并附上诊断日志。路径为 `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log`，轮转出的 `ime.1.log`、`ime.2.log` 一并提供。日志只留在本机，除非你主动附上；内容为哈希、计数、布尔值、枚举与耗时，不含笔记正文。复现前打开「记录详细字段」，结束后再关闭。
 
 ## 兼容性与限制 · Compatibility and limits
 

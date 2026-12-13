@@ -155,83 +155,197 @@ body[data-plantuml-inline-align='right'] {
 }
 
 /* ------------------------------------------------------------------------- */
-/* 浮窗（单实例，挂在 document.body 上，position: fixed）                    */
+/* 浮窗 v2（无标题内容优先；视觉全部限定在 .plantuml-floating 作用域）         */
 /* ------------------------------------------------------------------------- */
 
 .plantuml-floating {
-  position: fixed;
-  z-index: var(--layer-popover, 30);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  /* 形状与节奏：定位值 6/10 单独使用，其余间距只取 2/4/8/12 */
+  --plantuml-float-radius: 12px; --plantuml-float-radius-sm: 8px; --plantuml-float-radius-pill: 999px;
+  --plantuml-float-strip-h: 28px; --plantuml-float-toolbar-h: 32px;
+  --plantuml-float-close: 28px; --plantuml-float-button: 28px;
+  --plantuml-float-resize-hit: 24px; --plantuml-float-resize-visual: 12px;
+  --plantuml-float-pad: 12px; --plantuml-float-gap: 8px;
+  --plantuml-float-gap-xs: 4px; --plantuml-float-gap-2xs: 2px;
+  /* 颜色全部指向 Obsidian 变量，亮暗主题由宿主切换；仅阴影允许字面 fallback */
+  --plantuml-float-surface: var(--background-primary);
+  --plantuml-float-chrome: var(--background-secondary);
+  --plantuml-float-border: var(--background-modifier-border);
+  --plantuml-float-shadow: var(--shadow-l, 0 10px 30px rgba(0, 0, 0, .2));
+  --plantuml-float-chrome-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, .16));
+  --plantuml-float-hover: var(--background-modifier-hover);
+  --plantuml-float-text: var(--text-normal);
+  --plantuml-float-muted: var(--text-muted);
+  --plantuml-float-faint: var(--text-faint);
+  --plantuml-float-accent: var(--interactive-accent);
+
+  position: fixed; z-index: var(--layer-popover, 30); display: block; box-sizing: border-box;
+  overflow: hidden; border: 1px solid var(--plantuml-float-border);
+  border-radius: var(--plantuml-float-radius); background: var(--plantuml-float-surface);
+  box-shadow: var(--plantuml-float-shadow); color: var(--plantuml-float-text);
+  font-family: var(--font-interface);
 }
 
-.plantuml-floating-header {
-  cursor: grab;
-  user-select: none;
-}
+.plantuml-floating-body { position: absolute; inset: 0; overflow: hidden; }
 
-.plantuml-floating.is-dragging {
-  cursor: grabbing;
-  transition: none;
+/* 画布承载缩放/平移/双击/右键；12px inset 就是图片留白，不再给绝对定位图片加 padding */
+.plantuml-floating-canvas {
+  position: absolute; inset: var(--plantuml-float-pad); overflow: hidden;
+  cursor: grab; touch-action: none; user-select: none;
 }
+.plantuml-floating.is-dragging .plantuml-floating-canvas,
+.plantuml-floating-canvas.is-dragging { cursor: grabbing; }
+.plantuml-floating[data-plantuml-state='error'] .plantuml-floating-canvas { cursor: default; }
 
-.plantuml-floating.is-resizing {
-  user-select: none;
-}
-
-/* 右下角尺寸手柄：命中区比视觉略大，便于拖拽 */
-.plantuml-floating-resize {
-  background: linear-gradient(
-    135deg,
-    transparent 0 50%,
-    var(--background-modifier-border) 50% 58%,
-    transparent 58% 72%,
-    var(--background-modifier-border) 72% 80%,
-    transparent 80%
-  );
-  border-bottom-right-radius: 8px;
-  touch-action: none;
-}
-
-.plantuml-floating.is-resizing .plantuml-floating-resize {
-  background-color: var(--background-modifier-hover);
-}
-
-/* 标题过长时省略，避免拖拽手柄被挤出浮窗 */
-.plantuml-floating-title {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plantuml-floating-body {
-  overflow: auto;
-}
-
-.plantuml-floating-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* 错误态只保留拖动区与关闭按钮：标题与缩放工具条不参与布局 */
-.plantuml-floating-title[hidden],
-.plantuml-floating-toolbar[hidden] {
-  display: none;
-}
-
-/* 浮窗内的图片由缩放模型通过 transform 定位，禁止原生拖拽与选中 */
+/* 图片由缩放模型写入 transform；object-fit: contain 保证异常宽高比时仍等比显示 */
 .plantuml-floating-image {
-  max-width: none;
-  max-height: none;
-  user-select: none;
+  position: absolute; top: 0; left: 0; max-width: none; max-height: none;
+  object-fit: contain; transform-origin: 0 0; pointer-events: none; user-select: none;
 }
 
 .plantuml-floating-hint {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+  position: absolute; inset: 0; z-index: 2; display: flex; align-items: center;
+  justify-content: center; padding: var(--plantuml-float-pad);
+  color: var(--plantuml-float-muted); font-size: 12px; line-height: 1.4;
+  text-align: center; pointer-events: none;
+}
+
+/* 错误面板：无标题后由面板自己承担块身份，顶部让出拖动条 */
+.plantuml-floating .plantuml-error {
+  position: absolute; inset: var(--plantuml-float-strip-h) 0 0; z-index: 2;
+  padding: var(--plantuml-float-pad); overflow: auto;
+  background: var(--plantuml-float-surface); user-select: text;
+}
+.plantuml-floating .plantuml-error-title {
+  margin: 0 0 var(--plantuml-float-gap); font-size: 13px; font-weight: 600; line-height: 1.3;
+}
+.plantuml-floating .plantuml-error-message {
+  margin: var(--plantuml-float-gap) 0 0; font-size: 12px; line-height: 1.5;
+  color: var(--plantuml-float-text);
+}
+.plantuml-floating .plantuml-error-detail {
+  margin: var(--plantuml-float-gap) 0 0; max-height: 8em; overflow: auto;
+  color: var(--plantuml-float-muted); font: 12px/1.5 var(--font-monospace);
+}
+
+/* 悬停浮层共用基类：隐藏时仍在 DOM/可访问性树与 Tab 序列中，聚焦即展开 */
+.plantuml-floating-chrome { opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
+/* 拖动条是透明命中区，必须始终可命中；握把随父级一起淡入 */
+.plantuml-floating-strip.plantuml-floating-chrome { pointer-events: auto; }
+.plantuml-floating:hover .plantuml-floating-chrome,
+.plantuml-floating:focus-within .plantuml-floating-chrome,
+.plantuml-floating.is-dragging .plantuml-floating-chrome,
+.plantuml-floating.is-resizing .plantuml-floating-chrome,
+.plantuml-floating.is-chrome-intro .plantuml-floating-chrome { opacity: 1; pointer-events: auto; }
+
+.plantuml-floating-strip {
+  position: absolute; top: 0; left: 0; right: 0; height: var(--plantuml-float-strip-h);
+  z-index: 3; cursor: grab; touch-action: none;
+}
+.plantuml-floating.is-dragging .plantuml-floating-strip { cursor: grabbing; }
+.plantuml-floating-grip {
+  position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px;
+  border-radius: var(--plantuml-float-radius-pill); background: var(--plantuml-float-faint);
+  pointer-events: none;
+}
+.plantuml-floating:hover .plantuml-floating-grip { background: var(--plantuml-float-muted); }
+
+.plantuml-floating-close {
+  position: absolute; top: 6px; right: 6px; z-index: 4;
+  width: var(--plantuml-float-close); height: var(--plantuml-float-close);
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  border: 0; border-radius: var(--plantuml-float-radius-sm);
+  background: transparent; box-shadow: none; color: var(--plantuml-float-muted); cursor: pointer;
+}
+.plantuml-floating-close:hover {
+  background: var(--plantuml-float-hover); color: var(--plantuml-float-text);
+}
+.plantuml-floating-close svg, .plantuml-floating-toolbar button svg { width: 16px; height: 16px; }
+
+.plantuml-floating-toolbar {
+  position: absolute; bottom: 10px; left: 50%; z-index: 4; transform: translateX(-50%);
+  display: flex; align-items: center; gap: var(--plantuml-float-gap-2xs);
+  height: var(--plantuml-float-toolbar-h); max-width: calc(100% - 64px); padding: 0 4px;
+  border: 1px solid var(--plantuml-float-border); border-radius: 10px;
+  background: var(--plantuml-float-chrome); box-shadow: var(--plantuml-float-chrome-shadow);
+  white-space: nowrap;
+}
+.plantuml-floating-toolbar button {
+  width: var(--plantuml-float-button); height: var(--plantuml-float-button);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 0; border-radius: var(--plantuml-float-radius-sm); background: transparent;
+  box-shadow: none; color: var(--plantuml-float-muted); font-family: inherit; font-size: 11px;
+  font-weight: 500; cursor: pointer;
+}
+.plantuml-floating-toolbar button:hover {
+  background: var(--plantuml-float-hover); color: var(--plantuml-float-text);
+}
+.plantuml-floating-toolbar button.is-active { color: var(--plantuml-float-accent); }
+.plantuml-floating-toolbar button:disabled { opacity: .4; cursor: default; }
+.plantuml-floating-divider {
+  width: 1px; height: 16px; margin: 0 2px; background: var(--plantuml-float-border);
+}
+.plantuml-floating .plantuml-zoom-percent {
+  min-width: 44px; padding: 0 4px; color: var(--plantuml-float-muted);
+  font-size: 12px; font-weight: 500; line-height: 1;
+  font-variant-numeric: tabular-nums; text-align: right;
+}
+
+/* 进度条贴顶、角标左上：二者都 pointer-events:none，不参与布局也不推动图片 */
+.plantuml-floating .plantuml-progress {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: 2px;
+  pointer-events: none;
+}
+.plantuml-floating .plantuml-progress::after {
+  content: ""; display: block; width: 30%; height: 100%;
+  background: var(--plantuml-float-accent);
+  animation: plantuml-float-progress 1.2s ease-in-out infinite;
+}
+@keyframes plantuml-float-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(330%); }
+}
+.plantuml-floating .plantuml-render-badge {
+  position: absolute; top: 8px; left: 8px; right: auto; z-index: 5;
+  height: 20px; padding: 0 8px; display: inline-flex; align-items: center;
+  border: 1px solid var(--plantuml-float-border);
+  border-radius: var(--plantuml-float-radius-pill);
+  background: var(--plantuml-float-chrome); color: var(--plantuml-float-muted);
+  font-size: 11px; font-weight: 500; line-height: 1; pointer-events: none;
+}
+
+/* resize 命中区 24×24，视觉 12×12 用 ::after 绘制；与根圆角同步避免缺口 */
+.plantuml-floating-resize {
+  position: absolute; right: 0; bottom: 0; z-index: 5;
+  width: var(--plantuml-float-resize-hit); height: var(--plantuml-float-resize-hit);
+  cursor: nwse-resize; touch-action: none;
+  border-bottom-right-radius: var(--plantuml-float-radius);
+}
+.plantuml-floating-resize::after {
+  content: ""; position: absolute; right: 6px; bottom: 6px;
+  width: var(--plantuml-float-resize-visual); height: var(--plantuml-float-resize-visual);
+  background-image: repeating-linear-gradient(
+    135deg, transparent 0 3px, var(--plantuml-float-faint) 3px 4px
+  );
+}
+.plantuml-floating.is-resizing .plantuml-floating-resize::after {
+  background-image: repeating-linear-gradient(
+    135deg, transparent 0 3px, var(--plantuml-float-accent) 3px 4px
+  );
+}
+
+.plantuml-floating button:focus-visible {
+  outline: 2px solid var(--plantuml-float-accent); outline-offset: 2px; border-radius: inherit;
+}
+
+/* 无悬停设备（触屏/遥控器）：浮层常驻可点，避免用户找不到按钮 */
+@media (hover: none) {
+  .plantuml-floating-chrome { opacity: .92; pointer-events: auto; }
+}
+
+/* 减弱动画：取消淡入与进度移动，进度改为静态 40% 条 */
+@media (prefers-reduced-motion: reduce) {
+  .plantuml-floating-chrome { transition: none; }
+  .plantuml-floating .plantuml-progress::after { width: 40%; animation: none; }
 }
 
 /* ------------------------------------------------------------------------- */
