@@ -177,7 +177,7 @@ export class PlantumlJvmSession {
   /** 渲染一张图；崩溃时自动重启并重放一次，超时/失步只重启不重放 */
   async render(source: string): Promise<SessionRenderResult> {
     if (this.disposed) {
-      return { status: 'error', error: createError('internal', '渲染内核已释放') };
+      return { status: 'error', error: createError('unexpected', '渲染内核已释放') };
     }
     if (this.unavailable) {
       return { status: 'error', error: this.lastFailure ?? createError('process-unavailable') };
@@ -224,7 +224,7 @@ export class PlantumlJvmSession {
         case 'desync':
           return { status: 'error', error: createError('protocol-desync', outcome.detail) };
         case 'disposed':
-          return { status: 'error', error: createError('internal', '渲染内核已释放') };
+          return { status: 'error', error: createError('unexpected', '渲染内核已释放') };
         case 'crash': {
           if (outcome.restartAllowed && attempt === 0) {
             // 自动重启并重放一次；预算已由 onExit 记账
@@ -243,7 +243,7 @@ export class PlantumlJvmSession {
   /** 预热：验证分帧协议并摊薄冷启动；失败即熔断，不进入重启循环 */
   async warmup(timeoutMs: number = WARMUP_TIMEOUT_MS): Promise<SessionRenderResult> {
     if (this.disposed) {
-      return { status: 'error', error: createError('internal', '渲染内核已释放') };
+      return { status: 'error', error: createError('unexpected', '渲染内核已释放') };
     }
     if (this.unavailable) {
       return { status: 'error', error: this.lastFailure ?? createError('process-unavailable') };

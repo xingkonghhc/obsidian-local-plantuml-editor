@@ -68,7 +68,7 @@ export const COPY: Record<RenderErrorKind, CopyEntry> = {
     message: '当前渲染队列已满，本图暂未渲染。修改该代码块或稍后重试即可。',
     actions: ['retry'],
   },
-  internal: {
+  unexpected: {
     title: '渲染失败',
     message: '发生未预期的错误。请重试；如持续出现，请在设置页复制诊断信息。',
     actions: ['retry', 'copy-diagnostics'],
@@ -168,10 +168,10 @@ export function normalize(err: unknown): RenderError {
   if (err instanceof Error) {
     const kind = classifySpawnError(err);
     if (kind !== 'process-unavailable') return createError(kind, err.message);
-    return createError('internal', err.message);
+    return createError('unexpected', err.message);
   }
-  if (typeof err === 'string' && err.trim()) return createError('internal', err);
-  return createError('internal');
+  if (typeof err === 'string' && err.trim()) return createError('unexpected', err);
+  return createError('unexpected');
 }
 
 /** 依据 spawn 错误码分类 java 缺失 / 不可执行 */

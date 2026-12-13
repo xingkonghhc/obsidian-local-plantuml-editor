@@ -94,25 +94,42 @@ Install from the community list once it becomes available. Until then, install w
 
 - **社区插件市场 / Community plugins**：上架后可在「设置 → 第三方插件 → 浏览」中搜索 "PlantUML Local Editor" 安装。在正式上架前，请使用下面两种方式。
 - **BRAT**：在 BRAT 中添加仓库 `xingkonghhc/obsidian-local-plantuml-editor`，安装并启用插件。
-- **源码安装 / From source**：clone, install dependencies, build, then copy the three files into your vault.
+- **源码安装 / From source**：clone the repository, install dependencies, then let the install script build and copy the three files into your vault.
 
   ```bash
   git clone https://github.com/xingkonghhc/obsidian-local-plantuml-editor.git
   cd obsidian-local-plantuml-editor
   npm install
-  npm run build
+  npm run install -- --vault "/path/to/vault"
   ```
 
-  Build the plugin first, then copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/plantuml-local-editor/`. Keep paths that contain spaces or Chinese characters inside quotes.
-
-  先构建，再把 `main.js`、`manifest.json`、`styles.css` 复制到 `<vault>/.obsidian/plugins/plantuml-local-editor/`。路径含空格或中文时，用引号包住。
+  The script runs `npm run build` inside the plugin package, then copies `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/plantuml-local-editor/`. Paths that contain spaces or Chinese characters work as-is; keep them inside quotes. Point `--config-dir` at a different config folder when you do not use `.obsidian`:
 
   ```bash
+  npm run install -- --vault "/path/to/vault" --config-dir ".obsidian"
+  OBSIDIAN_VAULT="/path/to/vault" npm run install
+  ```
+
+  ```powershell
+  npm run install -- --vault "C:\path\to\vault"
+  ```
+
+  脚本会先在插件包内构建，再把 `main.js`、`manifest.json`、`styles.css` 复制到 `<vault>/.obsidian/plugins/plantuml-local-editor/`。路径含空格或中文时无需额外处理，用引号包住参数即可；配置目录不是 `.obsidian` 时加 `--config-dir`，也可以把 Vault 路径放进 `OBSIDIAN_VAULT`。Windows PowerShell 使用同一命令，脚本会自动选择 `npm.cmd`。
+
+  To check the build before installing, run `npm run verify`. It rebuilds, then checks the manifest fields, version consistency with `package.json`, the GPL-3.0 license, the three build artifacts, and the `main.js` syntax, exiting non-zero on any failure.
+
+  安装前想先确认构建结果时可运行 `npm run verify`：它会重新构建并检查清单字段、与 `package.json` 的版本一致性、GPL-3.0 许可、三件产物以及 `main.js` 语法，任一项不通过即以非 0 退出。
+
+  **手动复制（备选）· Manual copy (fallback)**：build first, then copy the same three files. 先 `npm run build`，再手动复制三件产物。
+
+  ```bash
+  npm run build
   mkdir -p "/path/to/vault/.obsidian/plugins/plantuml-local-editor"
   cp main.js manifest.json styles.css "/path/to/vault/.obsidian/plugins/plantuml-local-editor/"
   ```
 
   ```powershell
+  npm run build
   New-Item -ItemType Directory -Force "C:\path\to\vault\.obsidian\plugins\plantuml-local-editor" | Out-Null
   Copy-Item main.js, manifest.json, styles.css "C:\path\to\vault\.obsidian\plugins\plantuml-local-editor\"
   ```

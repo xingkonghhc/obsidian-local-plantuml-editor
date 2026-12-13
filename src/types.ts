@@ -160,7 +160,7 @@ export type RenderErrorKind =
   | 'process-unavailable'
   | 'protocol-desync'
   | 'busy'
-  | 'internal'
+  | 'unexpected'
   | 'export-raster-failed'
   | 'export-clipboard-failed'
   | 'cancelled';

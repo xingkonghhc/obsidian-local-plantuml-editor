@@ -6,7 +6,9 @@
   "private": true,
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "tsc --noEmit && node esbuild.config.mjs production"
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "install": "node scripts/install.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "keywords": [
     "obsidian",

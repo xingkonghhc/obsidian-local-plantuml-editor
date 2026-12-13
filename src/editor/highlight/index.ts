@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-13
- * @responsibility 组装语法高亮 feature 描述符，并导出高亮的稳定公开 API 与旧键兼容读取。
+ * @responsibility 组装语法高亮 feature 描述符，并导出高亮的稳定 API 与旧键兼容读取。
  */
 
 import { normalizeEditorSettings } from '../shared/types';

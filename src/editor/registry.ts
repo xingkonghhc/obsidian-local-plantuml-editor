@@ -14,7 +14,7 @@ import type { EditorSettings } from './shared/types';
 
 // 全仓库只有本模块创建 Compartment、调用 registerEditorExtension 与遍历编辑器。
 
-/** feature 身份；新增成员属于公开契约变更，需同步架构文档 */
+/** feature 身份；新增成员属于契约变更，需同步架构文档 */
 export type EditorFeatureId = 'highlight' | 'completion';
 
 /** feature 运行期上下文；settings 是当前快照，getSettings 永远读取最新设置 */
