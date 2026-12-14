@@ -156,11 +156,11 @@ Three steps: install the plugin, point it at a jar and Java, then write a fenced
 
 ### 1. 安装 · Install
 
-Install from the community list once it becomes available. Until then, install with BRAT from a release, or build from source. The repository is `xingkonghhc/obsidian-local-plantuml-editor`.
+The community directory page is live: https://community.obsidian.md/plugins/plantuml-local-editor. Use **Add to Obsidian** to install. The in-app Browse list may lag behind the directory due to client caching; restart Obsidian or try again later. You can also install with BRAT from a release, or build from source. The repository is `xingkonghhc/obsidian-local-plantuml-editor`.
 
-上架后可在社区插件中安装；在此之前用 BRAT（需先有 Release）或源码安装。
+社区目录页面已上线：https://community.obsidian.md/plugins/plantuml-local-editor。可在网页点「Add to Obsidian」安装。Obsidian 内的「浏览」列表可能因客户端缓存稍晚出现，重启 Obsidian 或稍后再试。也可以继续使用 BRAT（需先有 Release）或源码安装。
 
-- **社区插件市场 / Community plugins**：上架后可在「设置 → 第三方插件 → 浏览」中搜索 "PlantUML Local Editor" 安装。在正式上架前，请使用下面两种方式。
+- **社区插件市场 / Community plugins**：社区目录页面已上线，可在网页点「Add to Obsidian」安装。若「设置 → 第三方插件 → 浏览」暂时搜不到，请重启 Obsidian 或稍后再试；也可以使用下面两种方式。
 - **BRAT**：在 BRAT 中添加仓库 `xingkonghhc/obsidian-local-plantuml-editor`，安装并启用插件。
 - **源码安装 / From source**：clone the repository, install dependencies, then let the install script build and copy the three files into your vault.
 
