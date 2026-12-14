@@ -1,6 +1,6 @@
 {
   "name": "plantuml-local-editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 Obsidian 中完全本地渲染 PlantUML：浮窗预览、查看器、复制为 PNG/SVG。",
   "main": "main.js",
   "private": true,

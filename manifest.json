@@ -1,9 +1,9 @@
 {
   "id": "plantuml-local-editor",
   "name": "PlantUML Local Editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.4.0",
-  "description": "Bring your own plantuml.jar: offline rendering with live floating preview, syntax highlighting, completion, viewer and PNG/SVG copy. 自带 plantuml.jar 的离线渲染：浮窗实时预览、语法高亮与补全、查看器、复制 PNG/SVG。",
+  "description": "Render PlantUML diagrams offline with your own jar: floating preview, syntax highlighting, completion, viewer and PNG/SVG export.",
   "author": "xingkonghhc",
   "authorUrl": "https://github.com/xingkonghhc",
   "isDesktopOnly": true
