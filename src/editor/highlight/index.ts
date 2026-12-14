@@ -9,13 +9,11 @@
 import { normalizeEditorSettings } from '../shared/types';
 import type { EditorFeature } from '../registry';
 import { createPlantumlHighlightExtension } from './extension';
-import { installHighlightStyles } from './styles';
 
 // 本模块不创建 Compartment、不遍历编辑器；注册与重配由 editor/registry 统一负责。
 
 export { HIGHLIGHT_CLASSES } from './decorations';
 export { plantumlHighlightExtension, createPlantumlHighlightExtension } from './extension';
-export { HIGHLIGHT_STYLE_ID, installHighlightStyles } from './styles';
 
 /**
  * 读取语法高亮开关。
@@ -26,13 +24,10 @@ export function isHighlightEnabled(settings: unknown): boolean {
   return normalizeEditorSettings(settings).highlight.enabled;
 }
 
-/** 语法高亮 feature：无独立注册逻辑，只描述开关、扩展构造与一次性样式注入 */
+/** 语法高亮 feature：只描述开关与扩展构造，配色由 styles.css 静态提供 */
 export const highlightFeature: EditorFeature = {
   id: 'highlight',
   isEnabled: (settings) => settings.highlight.enabled,
-  setup: (context) => {
-    installHighlightStyles((dispose) => context.addDisposable(dispose));
-  },
   createExtension: (context) => createPlantumlHighlightExtension(
     () => context.getSettings().highlight.enabled,
   ),

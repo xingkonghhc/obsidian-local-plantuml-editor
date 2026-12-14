@@ -222,10 +222,10 @@ export function createCodeBlockHandler(
 
 /** 读取渲染器的同步取图能力；测试替身未实现 peek 时安静返回 null */
 function peekSvg(renderer: Renderer, source: string): string | null {
-  const peek = renderer.peek as Renderer['peek'] | undefined;
-  if (typeof peek !== 'function') return null;
+  // 直接以属性访问调用，避免提取实例方法后出现未绑定 this 的 lint 告警。
+  if (typeof renderer.peek !== 'function') return null;
   try {
-    return peek.call(renderer, { source, format: 'svg' });
+    return renderer.peek({ source, format: 'svg' });
   } catch {
     return null;
   }
@@ -250,8 +250,5 @@ function isLivePreviewContainer(el: HTMLElement): boolean {
 function renderUnavailable(el: HTMLElement): void {
   el.replaceChildren();
   el.classList.add('plantuml-render', 'is-pending');
-  const hint = document.createElement('div');
-  hint.className = 'plantuml-render-hint';
-  hint.textContent = 'PlantUML 渲染服务尚未就绪。';
-  el.appendChild(hint);
+  el.createDiv({ cls: 'plantuml-render-hint', text: 'PlantUML 渲染服务尚未就绪。' });
 }

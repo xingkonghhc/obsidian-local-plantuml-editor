@@ -6,7 +6,7 @@
  * @responsibility 实现常驻 PlantUML JVM 会话：参数构造、单帧超时、崩溃重启与终止。
  */
 
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ProcessRunner, RenderError, RenderErrorKind } from '../types';
 import {
   classifySpawnError,
@@ -73,11 +73,11 @@ export class NodeProcessRunner implements ProcessRunner {
   spawn(options: SpawnOptions): ProcessHandle {
     const child = spawn(options.command, [...options.args], {
       cwd: options.cwd,
-      env: options.env as NodeJS.ProcessEnv | undefined,
+      env: options.env,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-    }) as ChildProcessWithoutNullStreams;
+    });
     return toProcessHandle(child);
   }
 }
@@ -413,7 +413,7 @@ export class PlantumlJvmSession {
     let previous = this.stderrTail.length;
     for (let waited = 0; waited < STDERR_SETTLE_MAX_MS; waited += STDERR_SETTLE_STEP_MS) {
       await new Promise<void>((resolve) => {
-        setTimeout(resolve, STDERR_SETTLE_STEP_MS);
+        this.clock.setTimeout(resolve, STDERR_SETTLE_STEP_MS);
       });
       const current = this.stderrTail.length;
       if (current > 0 && current === previous) return;

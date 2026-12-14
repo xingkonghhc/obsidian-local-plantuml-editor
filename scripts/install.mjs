@@ -22,9 +22,9 @@ import {
 const pluginRoot = resolvePluginRoot(import.meta.url);
 
 const USAGE = `用法：
-  npm run install -- --vault "/path/to/vault"
-  npm run install -- --vault "/path/to/vault" --config-dir ".obsidian"
-  OBSIDIAN_VAULT="/path/to/vault" npm run install
+  npm run install:vault -- --vault "/path/to/vault"
+  npm run install:vault -- --vault "/path/to/vault" --config-dir ".obsidian"
+  OBSIDIAN_VAULT="/path/to/vault" npm run install:vault
 
 参数：
   --vault <path>        Obsidian Vault 根目录，也可以直接传配置目录
@@ -76,12 +76,7 @@ async function main() {
 
   const vault = options.vault || process.env.OBSIDIAN_VAULT;
   if (!vault) {
-    // npm install 也会触发名为 install 的生命周期脚本，此时只提示不报错。
-    if (process.env.npm_command === "install") {
-      console.log("检测到 npm install 生命周期调用，跳过插件安装。");
-      console.log('安装插件请运行：npm run install -- --vault "/path/to/vault"');
-      return;
-    }
+    // 脚本已改名为 install:vault，不再作为 npm 生命周期钩子，缺少目录一律视为用法错误。
     throw new Error(`缺少安装目录，请传 --vault 或设置 OBSIDIAN_VAULT\n\n${USAGE}`);
   }
 

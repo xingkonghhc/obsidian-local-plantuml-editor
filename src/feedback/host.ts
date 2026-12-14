@@ -51,7 +51,8 @@ function describePlatform(platform = Platform): string {
 /** 读取 Obsidian 版本；宿主未暴露时回落到「未知」，不影响摘要生成 */
 function describeObsidianVersion(): string {
   try {
-    const host = (globalThis as { app?: { appVersion?: unknown } }).app;
+    if (typeof window === 'undefined') return '未知';
+    const host = (window as Window & { app?: { appVersion?: unknown } }).app;
     return typeof host?.appVersion === 'string' ? host.appVersion : '未知';
   } catch {
     return '未知';

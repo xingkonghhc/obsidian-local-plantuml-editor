@@ -78,44 +78,35 @@ export class InlineView {
     this.el.dataset.plantumlBlockId = options.ownerKey;
     this.el.tabIndex = -1;
 
-    this.imageEl = document.createElement('img');
-    this.imageEl.className = 'plantuml-render-image';
-    this.imageEl.alt = options.title;
+    // 统一从容器创建节点：createEl* 使用 el 的 ownerDocument，popout 中不会误建主窗口节点；
+    // 创建即按最终顺序追加到 el，因此后面不再重复 append。
+    this.imageEl = this.el.createEl('img', {
+      cls: 'plantuml-render-image',
+      attr: { alt: options.title },
+    });
     this.imageEl.draggable = false;
     this.imageEl.hidden = true;
-    this.imageEl.style.maxWidth = '100%';
-    this.imageEl.style.height = 'auto';
 
-    this.hintEl = document.createElement('div');
-    this.hintEl.className = 'plantuml-render-hint';
+    this.hintEl = this.el.createDiv({ cls: 'plantuml-render-hint' });
     this.hintEl.hidden = true;
 
-    this.progressEl = document.createElement('div');
-    this.progressEl.className = 'plantuml-progress';
+    this.progressEl = this.el.createDiv({ cls: 'plantuml-progress' });
     this.progressEl.hidden = true;
 
-    this.badgeEl = document.createElement('span');
-    this.badgeEl.className = 'plantuml-render-badge';
+    this.badgeEl = this.el.createSpan({ cls: 'plantuml-render-badge' });
     this.badgeEl.hidden = true;
 
-    this.errorEl = document.createElement('div');
-    this.errorEl.className = 'plantuml-error';
+    this.errorEl = this.el.createDiv({ cls: 'plantuml-error' });
     this.errorEl.hidden = true;
-    this.errorTitleEl = document.createElement('div');
-    this.errorTitleEl.className = 'plantuml-error-title';
-    this.errorMessageEl = document.createElement('div');
-    this.errorMessageEl.className = 'plantuml-error-message';
-    this.errorDetailEl = document.createElement('div');
-    this.errorDetailEl.className = 'plantuml-error-detail';
+    this.errorTitleEl = this.errorEl.createDiv({ cls: 'plantuml-error-title' });
+    this.errorMessageEl = this.errorEl.createDiv({ cls: 'plantuml-error-message' });
+    this.errorDetailEl = this.errorEl.createDiv({ cls: 'plantuml-error-detail' });
     this.errorDetailEl.hidden = true;
-    this.errorSourceEl = document.createElement('pre');
-    this.errorSourceEl.className = 'plantuml-error-source';
+    this.errorSourceEl = this.errorEl.createEl('pre', { cls: 'plantuml-error-source' });
     this.errorSourceEl.hidden = true;
-    this.errorActionsEl = document.createElement('div');
-    this.errorActionsEl.className = 'plantuml-error-actions';
-    this.retryButton = document.createElement('button');
+    this.errorActionsEl = this.errorEl.createDiv({ cls: 'plantuml-error-actions' });
+    this.retryButton = this.errorActionsEl.createEl('button', { text: '重试' });
     this.retryButton.type = 'button';
-    this.retryButton.textContent = '重试';
     this.retryButton.hidden = options.onRetry === undefined;
     this.bind(this.retryButton, 'click', (event) => {
       event.preventDefault();
@@ -130,8 +121,6 @@ export class InlineView {
       this.errorDetailEl,
       this.errorActionsEl,
     );
-
-    this.el.append(this.imageEl, this.hintEl, this.progressEl, this.badgeEl, this.errorEl);
 
     // 点击/聚焦不再激活浮窗：只有真正进入源码编辑态时由 runtime 决定显示
     this.bind(this.el, 'dblclick', () => {
@@ -267,7 +256,8 @@ export class InlineView {
     const hasSource = Boolean(snapshot.source.trim());
     if (hasSource) {
       this.errorSourceEl.hidden = false;
-      renderErrorSource(document, this.errorSourceEl, snapshot.source, error);
+      // popout 中容器属于独立窗口，节点必须由自身 ownerDocument 创建
+      renderErrorSource(this.el.ownerDocument, this.errorSourceEl, snapshot.source, error);
     } else {
       this.errorSourceEl.hidden = true;
       this.errorSourceEl.replaceChildren();

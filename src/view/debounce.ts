@@ -13,21 +13,21 @@ export const DEFAULT_DEBOUNCE_MS = 300;
 export const FLOATING_DEBOUNCE_MS = 500;
 
 /**
- * 最小定时器接口；单测注入 ManualClock，生产使用系统定时器。
- * 句柄类型用 unknown，兼容浏览器 number 与 Node Timeout 对象。
+ * 最小定时器接口；单测注入 ManualClock，生产使用宿主窗口定时器。
+ * 句柄统一为浏览器数字句柄，测试适配器也返回 number。
  */
 export interface TimerApi {
-  setTimeout(callback: () => void, delayMs: number): unknown;
-  clearTimeout(handle: unknown): void;
+  setTimeout(callback: () => void, delayMs: number): number;
+  clearTimeout(handle: number): void;
 }
 
-/** 默认定时器：只在调用时读取全局对象，便于在无 DOM 环境下加载模块 */
+/** 默认定时器：只在调用时读取 window，便于在无 DOM 环境下加载模块 */
 export const SYSTEM_TIMERS: TimerApi = {
   setTimeout(callback, delayMs) {
-    return globalThis.setTimeout(callback, delayMs);
+    return window.setTimeout(callback, delayMs);
   },
   clearTimeout(handle) {
-    globalThis.clearTimeout(handle as Parameters<typeof globalThis.clearTimeout>[0]);
+    window.clearTimeout(handle);
   },
 };
 
@@ -41,7 +41,7 @@ export interface DebouncerOptions {
 
 /** 每个归属键只保留最后一次任务（latest-wins） */
 interface PendingEntry {
-  handle: unknown;
+  handle: number;
   task: () => void;
 }
 
@@ -76,7 +76,7 @@ export class Debouncer {
     if (previous) this.timers.clearTimeout(previous.handle);
 
     const delay = delayMs === undefined ? this.delay : Math.max(0, delayMs);
-    const entry: PendingEntry = { handle: undefined, task };
+    const entry: PendingEntry = { handle: 0, task };
     entry.handle = this.timers.setTimeout(() => {
       // 先移除再执行：任务内部若再次 schedule，应成为新的挂起项
       this.entries.delete(ownerKey);

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 提供查看器与浮窗共用的纯数学缩放/平移模型，以及一层薄 DOM 手势绑定。
+ * @responsibility 提供查看器与浮窗共用的纯数学缩放/平移模型、CSS 变量写入与一层薄 DOM 手势绑定。
  */
 
 /** 缩放与平移状态；tx/ty 为屏幕 px，变换原点为 0 0 */
@@ -126,6 +126,15 @@ export function toReset(initial: ZoomState): ZoomState {
 export function formatPercent(scale: number): string {
   if (!Number.isFinite(scale)) return '100%';
   return `${Math.round(scale * 100)}%`;
+}
+
+/** 把缩放状态写为 CSS 变量；transform 表达式固定在 styles.css，调用方不得拼接字符串 */
+export function applyZoomVars(el: HTMLElement, state: ZoomState): void {
+  el.setCssProps({
+    '--plantuml-zoom-x': `${state.tx}px`,
+    '--plantuml-zoom-y': `${state.ty}px`,
+    '--plantuml-zoom-scale': String(state.scale),
+  });
 }
 
 // ---------------------------------------------------------------------------

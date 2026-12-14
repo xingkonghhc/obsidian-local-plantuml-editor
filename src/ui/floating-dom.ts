@@ -3,22 +3,46 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 提供浮窗专用的轻量 DOM 工具：元素/图标按钮创建、SVG URL 与尺寸解析。
+ * @responsibility 提供浮窗专用的轻量 DOM 工具：元素/图标按钮创建、几何变量写入、SVG URL 与尺寸解析。
  */
 
 import type { Size } from './zoom';
 
-/** 创建带类名与可选内联几何样式的元素；颜色/边框/悬停等视觉统一由 styles.css 提供 */
+/** 创建带类名的元素；颜色/边框/悬停等视觉统一由 styles.css 提供 */
 export function createElement<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
   tag: K,
   className: string,
-  css = '',
 ): HTMLElementTagNameMap[K] {
   const node = doc.createElement(tag);
   node.className = className;
-  node.style.cssText = css;
   return node;
+}
+
+/** 浮窗几何；字段缺省表示本次不写入，便于位置/尺寸分两次更新 */
+export interface FloatingGeometry {
+  /** 左上角 x（px） */
+  x?: number;
+  /** 左上角 y（px） */
+  y?: number;
+  /** 宽度（px） */
+  w?: number;
+  /** 高度（px） */
+  h?: number;
+}
+
+/**
+ * 浮窗几何的唯一写入入口：只写 CSS 变量，left/top/width/height 表达式固定在 styles.css。
+ * 调用方不得直接拼接定位字符串或给元素写内联样式。
+ */
+export function applyFloatingGeometry(el: HTMLElement, geometry: FloatingGeometry): void {
+  const props: Record<string, string> = {};
+  if (geometry.x !== undefined) props['--plantuml-float-x'] = `${geometry.x}px`;
+  if (geometry.y !== undefined) props['--plantuml-float-y'] = `${geometry.y}px`;
+  if (geometry.w !== undefined) props['--plantuml-float-w'] = `${geometry.w}px`;
+  if (geometry.h !== undefined) props['--plantuml-float-h'] = `${geometry.h}px`;
+  if (Object.keys(props).length === 0) return;
+  el.setCssProps(props);
 }
 
 /** 按钮统一阻止 mousedown 默认行为，避免点击控制条时把焦点从编辑器抢走 */

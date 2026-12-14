@@ -15,6 +15,7 @@ import {
 import { attachFloatingResize } from './floating-resize';
 import { attachFloatingDrag, type FloatingDragHandle } from './floating-drag';
 import {
+  applyFloatingGeometry,
   createElement,
   createSvgUrl,
   isPositiveSize,
@@ -24,7 +25,7 @@ import {
 import { FloatingChromeIntro, createFloatingChrome, type FloatingChromeRefs } from './floating-chrome';
 import { hasFloatingImage, renderFloatingStatus } from './floating-status';
 import {
-  ZoomModel, attachZoomGesture, createInitialState, formatPercent,
+  ZoomModel, applyZoomVars, attachZoomGesture, createInitialState, formatPercent,
   type Size, type ZoomState,
 } from './zoom';
 
@@ -112,7 +113,8 @@ export class FloatingView {
   show(block: FloatingBlockRef, position: FloatingPosition | null, options: FloatingShowOptions = {}): void {
     this.ensureDom();
     this.mount();
-    if (options.size !== undefined) this.applySize(options.size);
+    // 无条件写入尺寸：首次显示也要落到 --plantuml-float-w/h，与 CSS 默认值互为兜底
+    this.applySize(options.size ?? null);
     if (options.resetFit) {
       this.beginStay();
       this.intro.start(this.root);
@@ -160,9 +162,8 @@ export class FloatingView {
     if (this.root) return;
     const doc = this.doc;
 
-    // 根节点只写几何与状态；边框、圆角、阴影、悬停显隐全部在 styles.css
-    const root = createElement(doc, 'div', 'plantuml-floating',
-      `width:${DEFAULT_FLOATING_WIDTH}px;height:${DEFAULT_FLOATING_HEIGHT}px;`);
+    // 根节点只挂类名；几何由 applyFloatingGeometry 写入变量，边框/圆角/阴影/悬停显隐全部在 styles.css
+    const root = createElement(doc, 'div', 'plantuml-floating');
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'PlantUML 预览');
     root.setAttribute('aria-keyshortcuts', 'Escape');
@@ -257,7 +258,6 @@ export class FloatingView {
     const root = this.root;
     if (!root) return;
     if (!root.isConnected) this.doc.body.appendChild(root);
-    root.style.display = 'block';
   }
 
   // ---- 内容渲染（只消费 processor 推送，不发起渲染） -------------------------
@@ -377,9 +377,7 @@ export class FloatingView {
   }
 
   private applyZoom(state: ZoomState): void {
-    if (this.imageEl) {
-      this.imageEl.style.transform = `translate(${state.tx}px, ${state.ty}px) scale(${state.scale})`;
-    }
+    if (this.imageEl) applyZoomVars(this.imageEl, state);
     if (this.chrome) this.chrome.percent.textContent = formatPercent(state.scale);
   }
 
@@ -424,8 +422,7 @@ export class FloatingView {
     const root = this.root;
     if (!root) return;
     const next = size ?? { width: DEFAULT_FLOATING_WIDTH, height: DEFAULT_FLOATING_HEIGHT };
-    root.style.width = `${next.width}px`;
-    root.style.height = `${next.height}px`;
+    applyFloatingGeometry(root, { w: next.width, h: next.height });
   }
 
   /** resize 手势：写回尺寸、记忆并重算 fit 与位置夹紧 */
@@ -446,18 +443,14 @@ export class FloatingView {
     const base = position ?? this.lastPosition ?? defaultFloatingPosition(viewport, size);
     const next = clampFloatingPosition(base, viewport, size);
     this.lastPosition = next;
-    root.style.left = `${next.left}px`;
-    root.style.top = `${next.top}px`;
+    applyFloatingGeometry(root, { x: next.left, y: next.top });
     this.callbacks.onPositionChange(next);
   }
 
   /** 拖动中由手势模块回调：写 DOM 并同步状态机 */
   private applyDrag(position: FloatingPosition): void {
     this.lastPosition = position;
-    if (this.root) {
-      this.root.style.left = `${position.left}px`;
-      this.root.style.top = `${position.top}px`;
-    }
+    if (this.root) applyFloatingGeometry(this.root, { x: position.left, y: position.top });
     this.callbacks.onPositionChange(position);
   }
 

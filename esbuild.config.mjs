@@ -8,12 +8,13 @@
 
 import esbuild from 'esbuild';
 import process from 'node:process';
-import builtinModules from 'builtin-modules';
+import { builtinModules } from 'node:module';
 
 const production = process.argv[2] === 'production';
 
-// Node 内置模块及其 node: 前缀形式一律保持 external，
-// 由 Electron 运行时提供；obsidian / electron / CodeMirror 同理由宿主提供。
+// Node 内置模块及其 node: 前缀形式一律保持 external，由 Electron 运行时提供；
+// obsidian / electron / CodeMirror 同理由宿主提供。内置模块清单直接取自 node:module，
+// 不再依赖第三方包 builtin-modules。
 const external = [
   'obsidian',
   'electron',

@@ -206,15 +206,23 @@ class FloatingPreview implements FloatingController {
  * 注册浮窗（挂 document.body 的单实例）。
  * 可重复调用；第二次返回同一控制器，避免出现两个浮层。
  */
+/** 当前聚焦窗口的 document；非 Obsidian 环境（测试）退回主窗口 */
+function resolveActiveDocument(): Document {
+  if (typeof activeDocument !== 'undefined' && activeDocument) return activeDocument;
+  return window.document;
+}
+
 export function registerFloating(plugin: Plugin, deps: FloatingDeps = {}): FloatingController {
   if (activeController) return activeController;
 
-  const doc = deps.doc ?? document;
+  // popout 中浮窗应挂到用户正在操作的窗口；缺失 activeDocument 时退回主窗口
+  const doc = deps.doc ?? resolveActiveDocument();
   const win = deps.win ?? doc.defaultView ?? window;
   const runtime: FloatingRuntime = {
     doc,
     win,
-    getPreviewMode: deps.getPreviewMode ?? (() => readPreviewMode(plugin)),
+    // 未注入时按默认浮窗模式处理；组合根始终注入真实读取器，UI 不再探测宿主字段。
+    getPreviewMode: deps.getPreviewMode ?? (() => 'floating'),
     getActiveBlock: deps.getActiveBlock ?? getActiveBlock,
     subscribeActiveBlock: deps.subscribeActiveBlock ?? onActiveBlockChange,
     syncActiveBlock: deps.syncActiveBlock ?? syncActivePlantumlBlock,
@@ -233,7 +241,7 @@ export function registerFloating(plugin: Plugin, deps: FloatingDeps = {}): Float
   // 关闭设置页回到笔记时再求值一次当前光标块。
   if (!deps.onPreviewModeChange) {
     const onDocumentChange = (): void => {
-      // 冒泡阶段再延后一个微任务：等 Obsidian 的 onChange 先写入 plugin.settings
+      // 冒泡阶段再延后一个微任务：等组合根先写入 plantumlSettings 快照
       void Promise.resolve().then(() => controller.syncMode());
     };
     doc.addEventListener('change', onDocumentChange);
@@ -254,8 +262,3 @@ export function registerFloating(plugin: Plugin, deps: FloatingDeps = {}): Float
   return controller;
 }
 
-/** 读取插件设置中的预览模式；未装配 settings 时按默认的浮窗模式处理 */
-function readPreviewMode(plugin: Plugin): PreviewMode {
-  const settings = (plugin as Plugin & { settings?: { previewMode?: unknown } }).settings;
-  return settings?.previewMode === 'native' ? 'native' : 'floating';
-}

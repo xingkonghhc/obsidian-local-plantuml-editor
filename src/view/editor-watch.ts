@@ -61,7 +61,7 @@ export function watchEditor(
  * 只持有最后一个待处理编辑器与定时器，卸载时清空，避免回调在销毁后写 DOM。
  */
 export class EditorChangeThrottle {
-  private timer: unknown = null;
+  private timer: number | null = null;
   private pending: { editor: Editor; path: string } | null = null;
 
   constructor(

@@ -84,10 +84,11 @@ async function pickWithElectronDialog(): Promise<PickJarResult> {
 /** 兜底：隐藏的 file input；Electron 下通过 webUtils 或 file.path 取绝对路径 */
 function pickWithFileInput(): Promise<PickJarResult> {
   return new Promise((resolve) => {
-    const input = document.createElement('input');
+    const doc = resolveDocument();
+    const input = doc.createElement('input');
     input.type = 'file';
     input.accept = '.jar';
-    input.style.display = 'none';
+    input.className = 'plantuml-file-input';
 
     const cleanup = (result: PickJarResult): void => {
       input.remove();
@@ -109,9 +110,15 @@ function pickWithFileInput(): Promise<PickJarResult> {
     });
     input.addEventListener('cancel', () => cleanup({ status: 'canceled' }));
 
-    document.body.appendChild(input);
+    doc.body.appendChild(input);
     input.click();
   });
+}
+
+/** 隐藏 input 必须落在聚焦窗口；缺失 activeDocument 时退回主窗口（测试/非 Obsidian 环境） */
+function resolveDocument(): Document {
+  if (typeof activeDocument !== 'undefined' && activeDocument) return activeDocument;
+  return window.document;
 }
 
 /** 从 File 对象解析绝对路径；取不到时返回 null，由用户手动粘贴 */

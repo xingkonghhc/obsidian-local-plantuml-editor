@@ -55,15 +55,6 @@ export const DEFAULT_SETTINGS: PlantumlSettings = {
   diagnostics: { ...DEFAULT_DIAGNOSTICS_SETTINGS },
 };
 
-/** 设置读写与变更广播契约 */
-export interface SettingsApi {
-  get(): PlantumlSettings;
-  /** 合并写入并持久化；会触发 onDidChange */
-  save(patch: Partial<PlantumlSettings>): Promise<void>;
-  /** 返回取消订阅函数；模式/路径变更都必须广播 */
-  onDidChange(cb: (next: PlantumlSettings, prev: PlantumlSettings) => void): () => void;
-}
-
 // ---------------------------------------------------------------------------
 // 渲染
 // ---------------------------------------------------------------------------

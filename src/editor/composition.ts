@@ -29,7 +29,7 @@ const activeViews = new Set<EditorView>();
 /** 每个视图的组合开始时间，用于 ime:end 的 durationMs */
 const startedAt = new Map<EditorView, number>();
 /** 每个视图的 watchdog 定时器 */
-const watchdogs = new Map<EditorView, ReturnType<typeof setTimeout>>();
+const watchdogs = new Map<EditorView, number>();
 /** 组合中的视图数量；WeakSet 无法读取 size，单独计数供全局门禁使用 */
 let composingCount = 0;
 
@@ -53,21 +53,20 @@ function emit(view: EditorView, composing: boolean): void {
 function clearWatchdog(view: EditorView): void {
   const timer = watchdogs.get(view);
   if (timer === undefined) return;
-  clearTimeout(timer);
+  window.clearTimeout(timer);
   watchdogs.delete(view);
 }
 
 /** 重新计时；compositionupdate 与 start 都会刷新 */
 function armWatchdog(view: EditorView): void {
   clearWatchdog(view);
-  const timer = setTimeout(() => {
+  // 页面卸载后定时器随时钟销毁，不需要 Node 的 unref 语义。
+  const timer = window.setTimeout(() => {
     watchdogs.delete(view);
     // 只有仍然处于组合态时才需要强制收尾；已自然结束时 no-op。
     if (!isViewComposing(view)) return;
     noteEnd(view, 'watchdog');
-  }, IME_WATCHDOG_MS) as ReturnType<typeof setTimeout> & { unref?: () => void };
-  // Node 环境下的定时器不应阻止进程退出；浏览器环境没有 unref，可选调用。
-  timer.unref?.();
+  }, IME_WATCHDOG_MS);
   watchdogs.set(view, timer);
 }
 
@@ -150,7 +149,7 @@ export function disposeComposition(): void {
   }
   activeViews.clear();
   startedAt.clear();
-  for (const timer of watchdogs.values()) clearTimeout(timer);
+  for (const timer of watchdogs.values()) window.clearTimeout(timer);
   watchdogs.clear();
   composingViews = new WeakSet<EditorView>();
   composingCount = 0;

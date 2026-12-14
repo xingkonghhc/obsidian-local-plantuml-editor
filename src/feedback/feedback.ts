@@ -44,7 +44,8 @@ export interface DiagnosticSummaryInput {
 
 /** Electron shell 的最小契约；只声明打开外链所需的方法 */
 interface ElectronShellLike {
-  openExternal?(url: string): Promise<unknown> | unknown;
+  /** unknown 会吸收 Promise<unknown>；调用点只 await，不消费返回值 */
+  openExternal?(url: string): unknown;
 }
 
 /** 读取 Electron 的 shell；不可用时返回 null */

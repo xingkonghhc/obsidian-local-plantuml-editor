@@ -31,8 +31,11 @@ import { createFeedbackActions } from './src/feedback/host';
 
 /** PlantUML Local Editor 插件入口；main.ts 只做装配，不承载业务逻辑 */
 export default class PlantumlLocalEditorPlugin extends Plugin {
-  /** 当前生效的设置（磁盘数据与默认值合并后的结果） */
-  override settings: PlantumlSettings = { ...DEFAULT_SETTINGS };
+  /**
+   * 当前生效的设置（磁盘数据与默认值合并后的结果）。
+   * 组合根自有内存快照，不是宿主 API；保留 public 供诊断与验收读取。
+   */
+  plantumlSettings: PlantumlSettings = { ...DEFAULT_SETTINGS };
 
   /** 渲染门面；onload 创建，onunload 释放 */
   private renderer: Renderer | null = null;
@@ -44,7 +47,9 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
   override async onload(): Promise<void> {
     await this.loadSettings();
     // 先把内联对齐写到 body，首屏渲染即有正确的左右 margin；变更由设置页回调即时刷新。
-    applyInlineAlign(document, this.settings.appearance.inlineAlign);
+    // 这里刻意用主窗口 document：外观属性是插件级状态，不能随 popout 焦点漂移；
+    // 该文件对 prefer-active-doc 的豁免见 eslint.config.mjs 的说明。
+    applyInlineAlign(document, this.plantumlSettings.appearance.inlineAlign);
     // 诊断日志必须先就绪，后续编辑器功能与渲染路径的日志才有落点。
     this.configureDiagnostics();
 
@@ -58,17 +63,19 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       dir: this.manifest.dir ? path.join(this.manifest.dir, 'cache') : '',
     });
     const renderer = createRenderer(
-      () => ({ jarPath: this.settings.jarPath, javaPath: this.settings.javaPath }),
+      () => ({ jarPath: this.plantumlSettings.jarPath, javaPath: this.plantumlSettings.javaPath }),
       { runner, clock: systemClock, probe, diskCache },
     );
     this.renderer = renderer;
 
     // 3. 编辑器功能（语法高亮 / 代码补全）：注册一次 Compartment，设置变化时由 settings 触发重配
-    registerEditorFeatures(this, () => this.settings.editor);
+    registerEditorFeatures(this, () => this.plantumlSettings.editor);
 
     // 4. 设置页：路径变更后清缓存、重启 JVM，并刷新所有已渲染块与浮窗
     registerSettings(this, {
       processRunner: runner,
+      getSettings: () => this.plantumlSettings,
+      commitSettings: (next) => this.commitSettings(next),
       onSettingsChange: async (next, prev) => {
         await renderer.reset();
         refreshAllPlantumlBlocks();
@@ -79,6 +86,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
         this.configureDiagnostics(next);
       },
       // 外观只改 body 数据属性，不重启渲染器、不刷新已渲染块。
+      // 设置变更仍写主窗口 body，理由与 onload 相同，避免写到当前聚焦的 popout。
       onAppearanceChange: (next) => {
         applyInlineAlign(document, next.appearance.inlineAlign);
       },
@@ -87,7 +95,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     // 5. 查看器与浮窗：浮窗依赖 getter 读取最新模式，模式订阅由本类扇出
     registerViewer(this);
     const floating = registerFloating(this, {
-      getPreviewMode: () => this.settings.previewMode,
+      getPreviewMode: () => this.plantumlSettings.previewMode,
       onPreviewModeChange: (listener) => this.subscribePreviewMode(listener),
     });
     this.floating = floating;
@@ -98,7 +106,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
       openViewer: (svg, input) => openViewer(svg, input),
       openMenu: (event, svg) => openDiagramMenu(event, svg),
       floating,
-      getPreviewMode: () => this.settings.previewMode,
+      getPreviewMode: () => this.plantumlSettings.previewMode,
     });
 
     // 7. 导出能力：无常驻资源，只登记装配契约
@@ -124,7 +132,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     // 9. 问题反馈：命令面板与设置页共用同一套诊断摘要，入口不预填任何本地信息
     const feedback = createFeedbackActions({
       manifestVersion: this.manifest.version,
-      getSettings: () => this.settings,
+      getSettings: () => this.plantumlSettings,
     });
     this.addCommand({
       id: 'report-issue',
@@ -143,7 +151,8 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
   }
 
   override onunload(): void {
-    // 移除 body 上的外观属性，避免插件禁用后仍影响宿主页面的内联图布局。
+    // 移除 body 上的外观属性，避免插件禁用后仍影响宿主页面的内联图布局；
+    // 必须清理 onload 写入的同一个主窗口 body。
     clearInlineAlign(document);
     // 先释放 UI（浮窗持有 DOM、手势与菜单监听），再关闭渲染进程；
     // processor 的防抖定时器与事件监听由 plugin.register 的撤销回调按注册顺序清理。
@@ -159,7 +168,7 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
   }
 
   /** 按当前设置重配日志单例；目录固定在插件目录下的 logs 子目录 */
-  private configureDiagnostics(settings: PlantumlSettings = this.settings): void {
+  private configureDiagnostics(settings: PlantumlSettings = this.plantumlSettings): void {
     const dir = this.manifest.dir ? path.join(this.manifest.dir, 'logs') : '';
     configureLogger({
       dir,
@@ -193,11 +202,11 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
    * 旧键由 normalizeEditorSettings 一次性迁移到 editor 嵌套结构。
    */
   async loadSettings(): Promise<void> {
-    const stored = await this.loadData() as unknown;
+    const stored: unknown = await this.loadData();
     const source = stored && typeof stored === 'object' && !Array.isArray(stored)
       ? stored as Record<string, unknown>
       : {};
-    this.settings = {
+    this.plantumlSettings = {
       jarPath: typeof source.jarPath === 'string' ? source.jarPath : DEFAULT_SETTINGS.jarPath,
       javaPath: typeof source.javaPath === 'string' ? source.javaPath : DEFAULT_SETTINGS.javaPath,
       previewMode: source.previewMode === 'native' ? 'native' : 'floating',
@@ -207,8 +216,12 @@ export default class PlantumlLocalEditorPlugin extends Plugin {
     };
   }
 
-  /** 写回持久化设置；具体沙盒路径由 Obsidian 管理 */
-  async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
+  /**
+   * 唯一的设置写入口：先落盘成功，再更新内存快照。
+   * 失败时快照保持调用前的值，由设置页提示用户，组合根不做回滚。
+   */
+  private async commitSettings(next: PlantumlSettings): Promise<void> {
+    await this.saveData(next);
+    this.plantumlSettings = next;
   }
 }

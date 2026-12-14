@@ -32,7 +32,6 @@ import {
   type MountResolution,
 } from './mount-resolution';
 import { shouldSchedule, type RenderTrigger } from './trigger-policy';
-import { blockTitle } from './floating-bridge';
 import { onCompositionChange, isAnyComposing, isEditorComposing } from '../editor/composition';
 import { debug, log } from '../diagnostics/logger';
 import { ownerTag } from './log-tag';

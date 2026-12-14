@@ -23,7 +23,7 @@ function appendLine(container: HTMLElement, label: string, value: string, tone: 
 
 /** 追加一段说明文字 */
 function appendNote(container: HTMLElement, text: string): void {
-  container.createEl('div', { cls: 'setting-item-description', text });
+  container.createDiv({ cls: 'setting-item-description', text });
 }
 
 /** 渲染 Java 探测结果 */

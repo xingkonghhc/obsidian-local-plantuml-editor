@@ -1,7 +1,7 @@
 {
   "id": "plantuml-local-editor",
   "name": "PlantUML Local Editor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minAppVersion": "1.4.0",
   "description": "Render PlantUML diagrams offline with your own jar: floating preview, syntax highlighting, completion, viewer and PNG/SVG export.",
   "author": "xingkonghhc",

@@ -1,16 +1,18 @@
 # PlantUML Local Editor
 
-> Bring your own `plantuml.jar`: offline rendering with a live floating preview, syntax highlighting, completion, a full-screen viewer, and copy as PNG/SVG.
+> Render PlantUML diagrams offline with your own jar: floating preview, syntax highlighting, completion, viewer and PNG/SVG export.
 >
 > 自带 `plantuml.jar` 的离线渲染：浮窗实时预览、语法高亮与补全、查看器、复制 PNG/SVG。
 
-`Desktop only` · `Works offline` · `Bring your own JAR` · `GPL-3.0`
+`Desktop only` · `Obsidian 1.4.0+` · `Works offline` · `Bring your own JAR` · `GPL-3.0`
 
 Write PlantUML in a fenced `plantuml` or `puml` block and let the plugin render it with the `plantuml.jar` on your machine. Source and diagrams stay on your device; the plugin itself makes no network requests.
 
 在 Obsidian 里写 `plantuml` / `puml` 代码块，由本机的 `plantuml.jar` 渲染。源码与图纸不出本机，插件自身不发起网络请求。
 
 [Repository](https://github.com/xingkonghhc/obsidian-local-plantuml-editor) · [Releases](https://github.com/xingkonghhc/obsidian-local-plantuml-editor/releases) · [Issues](https://github.com/xingkonghhc/obsidian-local-plantuml-editor/issues)
+
+Current release is `0.1.2`. 当前版本为 `0.1.2`。
 
 ## 为什么选择它 · Why this plugin
 
@@ -135,13 +137,7 @@ Logs stay on your device and are never uploaded. They hold hashes, counts, boole
 1. In 诊断, turn on 「记录详细字段」 and make sure 「启用诊断日志」 is on.
 2. Reproduce: put the cursor between two diagrams, open a Chinese IME, and keep typing until the candidate window would previously disappear.
 3. Open the log from the settings page or run 打开诊断日志, or copy the file from the path above; include `ime.1.log` / `ime.2.log` when present.
-4. If you work from the source repository, run the bundled analyzer to summarize the log:
-
-   ```bash
-   node analyze-diagnostics.mjs "/path/to/vault/.obsidian/plugins/plantuml-local-editor/logs/ime.log"
-   ```
-
-   It prints event counts, completion and render summaries, and the IME timeline. A `render:schedule` between `ime:start` and `ime:end`, or an `ime:start` without a matching `ime:end`, points at input the guard did not catch.
+4. Read the JSONL file directly: one event per line. A `render:schedule` between `ime:start` and `ime:end`, or an `ime:start` without a matching `ime:end`, points at input the guard did not catch.
 5. Turn 「记录详细字段」 back off when you are done; detailed logging writes more and rotates sooner.
 
 中文步骤：
@@ -149,13 +145,7 @@ Logs stay on your device and are never uploaded. They hold hashes, counts, boole
 1. 在「诊断」中打开「记录详细字段」，并确认「启用诊断日志」处于开启状态。
 2. 复现：把光标放在两个图之间的正文，打开中文输入法持续输入，直到候选框出现丢失。
 3. 在设置页点「打开日志」或运行命令「打开诊断日志」，也可以直接复制上面的日志文件；存在 `ime.1.log` / `ime.2.log` 时一并提供。
-4. 如果你使用源码仓库，可运行仓库自带的分析脚本汇总日志：
-
-   ```bash
-   node analyze-diagnostics.mjs "/path/to/vault/.obsidian/plugins/plantuml-local-editor/logs/ime.log"
-   ```
-
-   脚本会输出事件计数、补全与渲染摘要以及 IME 时间线。若 `ime:start` 与 `ime:end` 之间出现 `render:schedule`，或 `ime:start` 没有配对的 `ime:end`，说明这次输入没有被守卫拦住。
+4. 直接查看 JSONL 文件即可，每行一个事件。若 `ime:start` 与 `ime:end` 之间出现 `render:schedule`，或 `ime:start` 没有配对的 `ime:end`，说明这次输入没有被守卫拦住。
 5. 排查结束后关闭「记录详细字段」；详细日志写入更多、轮转更快。
 
 ## 快速上手 · Quick start
@@ -178,21 +168,23 @@ Install from the community list once it becomes available. Until then, install w
   git clone https://github.com/xingkonghhc/obsidian-local-plantuml-editor.git
   cd obsidian-local-plantuml-editor
   npm install
-  npm run install -- --vault "/path/to/vault"
+  npm run install:vault -- --vault "/path/to/vault"
   ```
 
   The script runs `npm run build` inside the plugin package, then copies `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/plantuml-local-editor/`. Paths that contain spaces or Chinese characters work as-is; keep them inside quotes. Point `--config-dir` at a different config folder when you do not use `.obsidian`:
 
   ```bash
-  npm run install -- --vault "/path/to/vault" --config-dir ".obsidian"
-  OBSIDIAN_VAULT="/path/to/vault" npm run install
+  npm run install:vault -- --vault "/path/to/vault" --config-dir ".obsidian"
+  OBSIDIAN_VAULT="/path/to/vault" npm run install:vault
   ```
 
   ```powershell
-  npm run install -- --vault "C:\path\to\vault"
+  npm run install:vault -- --vault "C:\path\to\vault"
   ```
 
-  脚本会先在插件包内构建，再把 `main.js`、`manifest.json`、`styles.css` 复制到 `<vault>/.obsidian/plugins/plantuml-local-editor/`。路径含空格或中文时无需额外处理，用引号包住参数即可；配置目录不是 `.obsidian` 时加 `--config-dir`，也可以把 Vault 路径放进 `OBSIDIAN_VAULT`。Windows PowerShell 使用同一命令，脚本会自动选择 `npm.cmd`。
+  `install:vault` is an explicit script: `npm install` and `npm ci` never run it, so a dependency install cannot write into a vault on its own.
+
+  脚本会先在插件包内构建，再把 `main.js`、`manifest.json`、`styles.css` 复制到 `<vault>/.obsidian/plugins/plantuml-local-editor/`。路径含空格或中文时无需额外处理，用引号包住参数即可；配置目录不是 `.obsidian` 时加 `--config-dir`，也可以把 Vault 路径放进 `OBSIDIAN_VAULT`。Windows PowerShell 使用同一命令，脚本会自动选择 `npm.cmd`。`install:vault` 只在显式执行时运行，`npm install` 与 `npm ci` 不会触发安装，也不会写入 Vault。
 
   To check the build before installing, run `npm run verify`. It rebuilds, then checks the manifest fields, version consistency with `package.json`, the GPL-3.0 license, the three build artifacts, and the `main.js` syntax, exiting non-zero on any failure.
 
@@ -281,13 +273,31 @@ Attach the diagnostic log when the problem involves rendering or completion. It 
 
 问题涉及渲染或补全时，请一并附上诊断日志。路径为 `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log`，轮转出的 `ime.1.log`、`ime.2.log` 一并提供。日志只留在本机，除非你主动附上；内容为哈希、计数、布尔值、枚举与耗时，不含笔记正文。复现前打开「记录详细字段」，结束后再关闭。
 
+## 本地进程、剪贴板与隐私 · Local process, clipboard, and privacy
+
+The plugin never bundles or downloads `plantuml.jar` or Java. To render, it starts a `java` process on your machine (`java -jar <your jar> -pipe -tsvg`) and reuses it between renders; the process ends when Obsidian unloads the plugin. The plugin itself sends nothing over the network.
+
+Clipboard writes happen only when you choose 复制为 PNG or 复制为 SVG; the plugin writes to the system clipboard and never reads it. Copy as PNG prefers the async Clipboard API and falls back to a hidden textarea plus `document.execCommand('copy')` where that API is unavailable.
+
+Diagnostics are written to `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log` as JSONL and stay on your device. 提交问题 opens a blank GitHub issue page and uploads nothing. The PDF cache under the plugin folder holds rendered SVG for export and contains no note text.
+
+All styling ships in the single `styles.css` in the plugin root: Obsidian loads only that file from the plugin folder, so styles are not split into per-feature CSS files.
+
+本插件不内置、不下载 `plantuml.jar` 与 Java。渲染时在本机启动 `java` 进程（`java -jar <你的 jar> -pipe -tsvg`），并在多次渲染之间复用；Obsidian 卸载插件时结束该进程。插件自身不向网络发送任何内容。
+
+只有在你选择「复制为 PNG」「复制为 SVG」时才会写入系统剪贴板，插件不读取剪贴板内容。复制为 PNG 优先使用异步 Clipboard API；该 API 不可用时回退到隐藏 textarea 加 `document.execCommand('copy')`。
+
+诊断日志以 JSONL 写入 `<vault>/.obsidian/plugins/plantuml-local-editor/logs/ime.log`，只留在本机。「提交问题」只打开空白 GitHub Issue 页面，不上传任何信息。插件目录下的 PDF 缓存保存已渲染的 SVG 供导出复用，不含笔记正文。
+
+全部样式集中在插件根目录的单个 `styles.css`：Obsidian 只从插件目录加载这一个样式文件，因此不按功能拆分为多个 CSS 文件。
+
 ## 兼容性与限制 · Compatibility and limits
 
 The plugin is desktop-only and depends on Java; the list below covers the boundaries worth knowing before you rely on it.
 
 插件仅支持桌面端，并依赖 Java。以下边界建议在长期使用前确认。
 
-- **仅桌面端 / Desktop only**：仅支持 Obsidian 桌面版 1.4.0 或更高，不支持移动端。
+- **仅桌面端 / Desktop only**：仅支持 Obsidian 桌面版 1.4.0 或更高（`manifest.json` 的 `minAppVersion` 为 1.4.0），不支持移动端。
 - **需要 Java / Java required**：插件不内置、不下载 Java 与 jar；缺少其一时不会渲染。
 - **阅读视图不增强 / Reading view**：阅读视图渲染的是 SVG，没有语法高亮与代码补全。
 - **块外改动需进块更新 / External edits**：在其他窗口或 Obsidian 之外改写块源码后，图保持旧版本，光标移入该块或重新打开笔记时才更新。

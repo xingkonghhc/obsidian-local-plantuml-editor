@@ -28,6 +28,7 @@ export function renderErrorSource(
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const target = typeof error.line === 'number' ? error.line : -1;
   lines.forEach((text, index) => {
+    // 允许的 doc 例外：错误源码行必须归属调用方传入的编辑器文档，不能用全局 createSpan。
     const lineEl = doc.createElement('span');
     lineEl.textContent = text;
     if (index + 1 === target) lineEl.className = ERROR_LINE_CLASS;

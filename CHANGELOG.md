@@ -4,6 +4,33 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-14
+
+本版按 Obsidian 社区插件市场审核结果修复阻断项与警告：样式、设置所有权、全局对象与发布链路一并收敛。功能与设置项不变，`minAppVersion` 仍为 `1.4.0`。
+
+### 修复
+
+- **市场审核阻断项**：移除运行时创建 `<style>` 的高亮注入，语法高亮的变量与 8 类 token 类名改由随包发布的 `styles.css` 提供；`plugin/src` 与 `main.ts` 中不再有直接样式赋值，静态视觉改用类名，运行时几何改用 CSS 变量。
+- **不受支持的宿主 API**：`plugin.settings` 改为组合根自有的 `plantumlSettings`，设置页通过 `getSettings` / `commitSettings` 注入读写；不再依赖 Obsidian 1.13 才声明、在 `minAppVersion=1.4.0` 下不可用的字段。`data.json` 结构不变，无需迁移。
+- **全局对象与 DOM 创建**：UI、编辑器与剪贴板统一使用 `window` 定时器与 Obsidian 的 `createEl` / `createDiv` / `createSpan`；跨窗口（popout）归属的少数节点保留显式 `doc.createElement`，并在代码中注明理由。
+- **类型与冗余断言**：收窄 `unknown` 联合、删除可证明冗余的断言、删除 `blockTitle` 的重复导入（保留再导出），`types.ts` 顶层导出回到 24 个以内。
+- **CSS 审核提示**：`text-decoration` 改为长写属性，打印分页改用 `page-break-inside`，移除 `styles.css` 中的全部 `!important`，改用组件级选择器与 `[hidden]` 兜底。
+
+### 变更
+
+- **设置页保存模型**：设置页改为依赖注入的所有权模型，先落盘成功再更新内存快照；保存失败时快照保持不变，不再需要回滚分支。
+- **浮窗与查看器几何**：缩放、位置与尺寸统一由 CSS 变量（`--plantuml-zoom-*`、`--plantuml-float-*`）承接，行为、默认值与现有视觉不变。
+- **样式来源单一**：高亮、内联图、错误卡、渲染态、浮窗、查看器、离屏工具与设置页诊断区全部由 `styles.css` 提供。Obsidian 只加载插件根目录的单个样式文件，因此该文件保留为单文件例外，文件头已注明行数豁免。
+- **安装命令改名**：`npm run install` 改为 `npm run install:vault`，并移出 npm 生命周期钩子；`npm install` 与 `npm ci` 不再触发安装或写入 Vault。
+- **依赖锁定**：新增并提交 `plugin/package-lock.json`，插件仓库可独立 `npm ci`；移除 `builtin-modules` 依赖，`esbuild.config.mjs` 改用 `node:module` 的 `builtinModules`。
+- **Release workflow 与 provenance**：新增 tag 触发的 `release` workflow，依次执行 `npm ci`、lint、build、verify，为 `main.js`、`manifest.json`、`styles.css` 生成 build provenance，并在 tag push 时创建 Release；`workflow_dispatch` 只演练构建与签名。
+- **可复现构建**：连续两次构建与独立副本构建的三件产物 SHA-256 一致。
+
+### 已知限制
+
+- 仍支持 Obsidian 1.4.0 及以上，因此保留命令式设置页 `display()`；声明式设置 `getSettingDefinitions` 需要 1.13+，列为后续版本评估项。
+- `execCommand` 仅作为异步 Clipboard API 不可用时的复制兜底保留，对应 lint 规则保持开启，便于复审时核对。
+
 ## [0.1.1] - 2026-12-14
 
 ### 新增

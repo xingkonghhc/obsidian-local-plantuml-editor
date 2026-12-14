@@ -248,19 +248,19 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timer: number | null = null;
 
     const settle = (error?: Error): void => {
       if (settled) return;
       settled = true;
-      if (timer !== null) clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
       image.onload = null;
       image.onerror = null;
       if (error) reject(error);
       else resolve(image);
     };
 
-    timer = setTimeout(() => settle(new Error('加载 SVG 超时')), RASTER_TIMEOUT_MS);
+    timer = window.setTimeout(() => settle(new Error('加载 SVG 超时')), RASTER_TIMEOUT_MS);
     image.onload = () => settle();
     image.onerror = () => settle(new Error('浏览器无法解码该 SVG'));
     image.src = src;
@@ -271,7 +271,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       if (settled) return;
       settled = true;
       reject(new Error('PNG 编码超时'));
@@ -280,7 +280,7 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
     canvas.toBlob((blob) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       if (blob) resolve(blob);
       else reject(new Error('PNG 编码失败'));
     }, 'image/png');
@@ -369,38 +369,36 @@ function getClipboard(): Clipboard | null {
 }
 
 function getClipboardItemCtor(): typeof ClipboardItem | null {
-  const ctor = (globalThis as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
+  // 剪贴板 API 属于当前窗口；纯 Node 环境没有 window，交给调用方走文本兜底
+  if (typeof window === 'undefined') return null;
+  const ctor = (window as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
   return typeof ctor === 'function' ? ctor : null;
 }
 
 /** 选中图片后 execCommand('copy')；Chromium 会把选中的 img 作为 PNG 放入剪贴板 */
 async function copyImageViaExecCommand(blob: Blob): Promise<boolean> {
-  if (
-    typeof document === 'undefined' ||
-    typeof Image === 'undefined' ||
-    typeof document.execCommand !== 'function' ||
-    !document.body
-  ) {
+  const doc = resolveDocument();
+  if (!doc || typeof Image === 'undefined' || typeof doc.execCommand !== 'function' || !doc.body) {
     return false;
   }
 
   const objectUrl = createBlobUrl(blob);
   if (!objectUrl) return false;
 
-  const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:-10000px;top:0;opacity:0;';
+  const host = doc.createElement('div');
+  host.className = 'plantuml-offscreen';
 
   try {
     const image = await loadImage(objectUrl);
 
     host.appendChild(image);
-    document.body.appendChild(host);
-    const range = document.createRange();
+    doc.body.appendChild(host);
+    const range = doc.createRange();
     range.selectNode(image);
-    const selection = window.getSelection();
+    const selection = doc.defaultView?.getSelection() ?? null;
     selection?.removeAllRanges();
     selection?.addRange(range);
-    const copied = document.execCommand('copy');
+    const copied = doc.execCommand('copy');
     selection?.removeAllRanges();
     return copied;
   } catch {
@@ -413,21 +411,27 @@ async function copyImageViaExecCommand(blob: Blob): Promise<boolean> {
 
 /** 临时 textarea + execCommand('copy')，供不支持异步剪贴板 API 的环境使用 */
 function copyTextViaExecCommand(text: string): boolean {
-  if (typeof document === 'undefined' || typeof document.execCommand !== 'function' || !document.body) {
-    return false;
-  }
+  const doc = resolveDocument();
+  if (!doc || typeof doc.execCommand !== 'function' || !doc.body) return false;
 
-  const textarea = document.createElement('textarea');
+  const textarea = doc.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', 'readonly');
-  textarea.style.cssText = 'position:fixed;left:-10000px;top:0;opacity:0;';
-  document.body.appendChild(textarea);
+  textarea.className = 'plantuml-offscreen';
+  doc.body.appendChild(textarea);
   try {
     textarea.select();
-    return document.execCommand('copy');
+    return doc.execCommand('copy');
   } catch {
     return false;
   } finally {
     textarea.remove();
   }
+}
+
+/** 临时节点必须挂在聚焦窗口；缺失 activeDocument 时退回主窗口（测试/非 Obsidian 环境） */
+function resolveDocument(): Document | null {
+  if (typeof window === 'undefined') return null;
+  if (typeof activeDocument !== 'undefined' && activeDocument) return activeDocument;
+  return window.document;
 }

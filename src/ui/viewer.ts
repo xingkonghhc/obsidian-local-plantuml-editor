@@ -10,6 +10,7 @@ import { Modal, type App } from 'obsidian';
 import type { ModuleRegister } from '../types';
 import {
   ZoomModel,
+  applyZoomVars,
   attachZoomGesture,
   createInitialState,
   formatPercent,
@@ -27,8 +28,11 @@ export interface ViewerOptions {
 }
 
 const VIEWER_CLASS = 'plantuml-viewer';
+const CONTENT_CLASS = 'plantuml-viewer-content';
 const TOOLBAR_CLASS = 'plantuml-viewer-toolbar';
+const HEADING_CLASS = 'plantuml-viewer-heading';
 const CANVAS_CLASS = 'plantuml-viewer-canvas';
+const IMAGE_CLASS = 'plantuml-viewer-image';
 const PERCENT_CLASS = 'plantuml-zoom-percent';
 
 /** 关闭时用于恢复滚动的已知滚动容器（Obsidian 编辑器/阅读视图） */
@@ -47,6 +51,8 @@ interface ViewSnapshot {
   windowX: number;
   windowY: number;
   scrollers: ScrollSnapshot[];
+  /** 快照所属窗口；popout 中必须回到原窗口滚动，而不是主窗口 */
+  win: Window | null;
 }
 
 /** 当前打开的查看器（全局单实例） */
@@ -112,57 +118,30 @@ class PlantumlViewerModal extends Modal {
     modalEl.classList.add(VIEWER_CLASS);
     modalEl.dataset.ownerKey = this.ownerKey;
     modalEl.setAttribute('aria-label', 'PlantUML 图片查看器');
-    // 让 Modal 铺满窗口；具体视觉由 styles.css 的统一类名接管
-    modalEl.style.padding = '0';
-    modalEl.style.width = '100%';
-    modalEl.style.height = '100%';
-    modalEl.style.maxWidth = 'none';
-    modalEl.style.borderRadius = '0';
 
     contentEl.replaceChildren();
-    contentEl.style.display = 'flex';
-    contentEl.style.flexDirection = 'column';
-    contentEl.style.height = '100%';
-    contentEl.style.padding = '0';
-    contentEl.style.overflow = 'hidden';
+    contentEl.classList.add(CONTENT_CLASS);
 
-    const toolbar = document.createElement('div');
-    toolbar.className = TOOLBAR_CLASS;
-    toolbar.style.flex = '0 0 auto';
-    toolbar.style.padding = '8px 12px';
-
-    const heading = document.createElement('span');
-    heading.textContent = this.displayTitle();
-    heading.style.flex = '1 1 auto';
-    heading.style.overflow = 'hidden';
-    heading.style.textOverflow = 'ellipsis';
-    heading.style.whiteSpace = 'nowrap';
+    const toolbar = contentEl.createDiv({ cls: TOOLBAR_CLASS });
+    const heading = toolbar.createSpan({ cls: HEADING_CLASS, text: this.displayTitle() });
     this.headingEl = heading;
 
-    this.percentEl = document.createElement('span');
-    this.percentEl.className = PERCENT_CLASS;
-    this.percentEl.textContent = formatPercent(createInitialState().scale);
+    this.percentEl = toolbar.createSpan({
+      cls: PERCENT_CLASS,
+      text: formatPercent(createInitialState().scale),
+    });
 
     this.zoomControls = [
-      createButton('适应窗口', () => this.handleFit()),
-      createButton('1:1', () => this.handleActualSize()),
-      createButton('重置', () => this.handleReset()),
+      createButton(toolbar, '适应窗口', () => this.handleFit()),
+      createButton(toolbar, '1:1', () => this.handleActualSize()),
+      createButton(toolbar, '重置', () => this.handleReset()),
     ];
-    const closeButton = createButton('关闭', () => this.close());
+    const closeButton = createButton(toolbar, '关闭', () => this.close());
 
     toolbar.append(heading, ...this.zoomControls, this.percentEl, closeButton);
 
-    const canvas = document.createElement('div');
-    canvas.className = CANVAS_CLASS;
-    canvas.style.flex = '1 1 auto';
-    canvas.style.position = 'relative';
-    canvas.style.minHeight = '0';
-    canvas.style.cursor = 'grab';
-    canvas.style.touchAction = 'none';
-    canvas.style.userSelect = 'none';
+    const canvas = contentEl.createDiv({ cls: CANVAS_CLASS });
     this.canvasEl = canvas;
-
-    contentEl.append(toolbar, canvas);
 
     // 缩放/平移手势只绑定在画布上，控制条按钮不参与拖拽
     this.cleanupGesture = attachZoomGesture(canvas, {
@@ -185,24 +164,14 @@ class PlantumlViewerModal extends Modal {
     this.model.setState(createInitialState());
     this.applyState(createInitialState());
 
-    const image = document.createElement('img');
+    const image = canvas.createEl('img', { cls: IMAGE_CLASS });
     image.draggable = false;
     image.alt = this.displayTitle();
-    image.style.position = 'absolute';
-    image.style.top = '0';
-    image.style.left = '0';
-    image.style.maxWidth = 'none';
-    image.style.maxHeight = 'none';
-    image.style.transformOrigin = '0 0';
-    image.style.willChange = 'transform';
-    image.style.pointerEvents = 'none';
-    image.style.userSelect = 'none';
     image.onload = () => this.handleImageLoad();
     this.imageEl = image;
 
     this.imageUrl = createSvgUrl(this.svgSource);
     image.src = this.imageUrl;
-    canvas.appendChild(image);
   }
 
   private handleImageLoad(): void {
@@ -232,19 +201,19 @@ class PlantumlViewerModal extends Modal {
     this.applyState(this.model.reset());
   }
 
-  /** 缩放与平移只改 transform，避免布局抖动 */
+  /** 缩放与平移只写入 CSS 变量，transform 表达式固定在 styles.css */
   private applyState(state: ZoomState): void {
-    if (this.imageEl) {
-      this.imageEl.style.transform = `translate(${state.tx}px, ${state.ty}px) scale(${state.scale})`;
-    }
+    if (this.imageEl) applyZoomVars(this.imageEl, state);
     if (this.percentEl) this.percentEl.textContent = formatPercent(state.scale);
   }
 
   private measureViewport(): Size {
     const width = this.canvasEl?.clientWidth ?? 0;
     const height = this.canvasEl?.clientHeight ?? 0;
-    const fallbackWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
-    const fallbackHeight = typeof window === 'undefined' ? 0 : window.innerHeight;
+    // popout 中 canvasEl 属于独立窗口，回退尺寸也必须取该窗口
+    const win = this.canvasEl?.ownerDocument?.defaultView ?? null;
+    const fallbackWidth = win?.innerWidth ?? 0;
+    const fallbackHeight = win?.innerHeight ?? 0;
     return {
       width: Math.max(1, width || fallbackWidth || 1),
       height: Math.max(1, height || fallbackHeight || 1),
@@ -292,7 +261,10 @@ export function openViewer(svg: string, options: ViewerOptions = {}): void {
   const app = options.app ?? registeredApp;
   if (!app) return; // 尚未注册且未显式传 App：没有宿主可挂载 Modal
 
-  const snapshot = captureViewSnapshot();
+  // 焦点/滚动快照必须取用户当前操作的窗口，popout 下不能用主窗口的全局 document
+  const doc = resolveActiveDocument();
+  const win = resolveActiveWindow(doc);
+  const snapshot = captureViewSnapshot(win, doc);
   const modal = new PlantumlViewerModal(app, svg, options, () => {
     if (activeModal === modal) activeModal = null;
     restoreViewSnapshot(snapshot);
@@ -328,10 +300,10 @@ export const registerViewer: ModuleRegister = (plugin) => {
 // 内部工具
 // ---------------------------------------------------------------------------
 
-function createButton(label: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement('button');
+/** 按钮归查看器所在文档所有，popout 中不会把主窗口节点收养过来 */
+function createButton(parent: HTMLElement, label: string, onClick: () => void): HTMLButtonElement {
+  const button = parent.createEl('button', { text: label });
   button.type = 'button';
-  button.textContent = label;
   button.addEventListener('click', (event) => {
     event.preventDefault();
     onClick();
@@ -389,26 +361,46 @@ function isPositiveSize(size: Size): boolean {
   return Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0;
 }
 
+/** 当前聚焦窗口的 document；缺失时退回主窗口（测试/非 Obsidian 环境），不直接引用全局 document */
+function resolveActiveDocument(): Document | null {
+  if (typeof activeDocument !== 'undefined' && activeDocument) return activeDocument;
+  return typeof window === 'undefined' ? null : window.document;
+}
+
+/** 当前聚焦窗口；缺失时取快照 document 的默认视图 */
+function resolveActiveWindow(doc: Document | null): Window | null {
+  if (typeof activeWindow !== 'undefined' && activeWindow) return activeWindow;
+  return doc?.defaultView ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // 打开前的焦点与滚动快照
 // ---------------------------------------------------------------------------
 
-function captureViewSnapshot(): ViewSnapshot {
-  const active = typeof document === 'undefined' ? null : document.activeElement;
+function captureViewSnapshot(win: Window | null, doc: Document | null): ViewSnapshot {
+  const active = doc?.activeElement ?? null;
   const scrollers: ScrollSnapshot[] = [];
-  if (typeof document !== 'undefined') {
-    document.querySelectorAll<HTMLElement>(SCROLLER_SELECTOR).forEach((el) => {
-      if (el.scrollTop !== 0 || el.scrollLeft !== 0) {
-        scrollers.push({ el, top: el.scrollTop, left: el.scrollLeft });
-      }
-    });
-  }
+  doc?.querySelectorAll<HTMLElement>(SCROLLER_SELECTOR).forEach((el) => {
+    if (el.scrollTop !== 0 || el.scrollLeft !== 0) {
+      scrollers.push({ el, top: el.scrollTop, left: el.scrollLeft });
+    }
+  });
   return {
-    focus: active instanceof HTMLElement ? active : null,
-    windowX: typeof window === 'undefined' ? 0 : window.scrollX || 0,
-    windowY: typeof window === 'undefined' ? 0 : window.scrollY || 0,
+    // popout 中直接 instanceof 会绑定主窗口构造器，这里交给按所属窗口判定的 isHTMLElement
+    focus: isHTMLElement(active) ? active : null,
+    windowX: win?.scrollX ?? 0,
+    windowY: win?.scrollY ?? 0,
     scrollers,
+    win,
   };
+}
+
+/** 跨窗口元素判定；节点缺少所属窗口时视为非元素 */
+function isHTMLElement(node: Node | null): node is HTMLElement {
+  // 用节点所属窗口的构造器判定，popout 中主窗口的 HTMLElement 无法匹配；
+  // 这样既不用已废弃的 Node.instanceOf，也不受 instanceof 跨窗口限制。
+  const ctor = node?.ownerDocument?.defaultView?.HTMLElement;
+  return node !== null && ctor !== undefined && node instanceof ctor;
 }
 
 function restoreViewSnapshot(snapshot: ViewSnapshot): void {
@@ -417,9 +409,9 @@ function restoreViewSnapshot(snapshot: ViewSnapshot): void {
     el.scrollTop = top;
     el.scrollLeft = left;
   }
-  if (typeof window !== 'undefined') {
+  if (snapshot.win) {
     try {
-      window.scrollTo(snapshot.windowX, snapshot.windowY);
+      snapshot.win.scrollTo(snapshot.windowX, snapshot.windowY);
     } catch {
       // 某些嵌入环境不支持 scrollTo，忽略即可
     }

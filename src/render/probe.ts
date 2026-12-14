@@ -23,13 +23,14 @@ export interface Clock {
   clearTimeout(handle: number): void;
 }
 
-/** 生产时钟；Node 的 setTimeout 返回对象，这里统一收敛为数字句柄 */
+/**
+ * 生产时钟：统一使用宿主渲染窗口的定时器，句柄就是浏览器数字句柄。
+ * 时钟对象在模块加载时不读取 window，避免无 DOM 的测试环境直接崩溃。
+ */
 export const systemClock: Clock = {
   now: () => Date.now(),
-  setTimeout: (fn: () => void, ms: number): number =>
-    globalThis.setTimeout(fn, ms) as unknown as number,
-  clearTimeout: (handle: number): void =>
-    globalThis.clearTimeout(handle as unknown as NodeJS.Timeout),
+  setTimeout: (fn: () => void, ms: number): number => window.setTimeout(fn, ms),
+  clearTimeout: (handle: number): void => window.clearTimeout(handle),
 };
 
 /** 文件探测结果；exists=false 时其余字段为 0 */

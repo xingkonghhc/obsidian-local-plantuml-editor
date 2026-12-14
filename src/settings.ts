@@ -41,6 +41,13 @@ export type {
 
 /** 设置页依赖；未注入的项使用桌面端默认实现，测试可全部替换 */
 export interface SettingsPageDeps {
+  /** 读取当前内存快照；设置页不得跨提交缓存该值 */
+  getSettings: () => PlantumlSettings;
+  /**
+   * 持久化入口。成功 resolve 时必须已更新内存快照；
+   * 失败 reject 时快照必须保持调用前的值。
+   */
+  commitSettings: (next: PlantumlSettings) => Promise<void>;
   /** 进程启动器；「检测环境」用它执行 java/jar 版本探测 */
   processRunner?: ProcessRunner;
   /**
@@ -90,7 +97,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
   override display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    const settings = readSettings(this.plugin.settings);
+    const settings = this.current();
 
     // A. 渲染环境
     new Setting(containerEl).setName('渲染环境').setHeading();
@@ -276,7 +283,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     // E. 帮助与反馈：摘要只含版本、平台与开关，不含 jar/Java 路径与笔记正文
     renderFeedbackSection(containerEl, {
       manifestVersion: this.plugin.manifest.version,
-      getSettings: () => readSettings(this.plugin.settings),
+      getSettings: () => this.current(),
     });
 
     void this.refreshJarStatus();
@@ -301,11 +308,16 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
 
   /** 保存文本输入框中的路径；空字符串表示未配置 jar 或使用 PATH 中的 java */
   private async commitPaths(): Promise<void> {
-    const persisted = readSettings(this.plugin.settings);
+    const persisted = this.current();
     const jarPath = (this.jarInput?.getValue() ?? persisted.jarPath).trim();
     const javaPath = (this.javaInput?.getValue() ?? persisted.javaPath).trim();
     await this.commit({ jarPath, javaPath });
     void this.refreshJarStatus();
+  }
+
+  /** 读取组合根当前快照并归一化；每次调用都重新读取，避免跨提交使用旧值 */
+  private current(): PlantumlSettings {
+    return readSettings(this.deps.getSettings());
   }
 
   /**
@@ -316,16 +328,15 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
   private async commit(
     patch: Partial<PlantumlSettings> | ((current: PlantumlSettings) => Partial<PlantumlSettings>),
   ): Promise<void> {
-    const previous = readSettings(this.plugin.settings);
+    const previous = this.current();
     const resolved = typeof patch === 'function' ? patch(previous) : patch;
     const next = normalizeSettings({ ...previous, ...resolved });
     if (sameSettings(previous, next)) return;
 
-    this.plugin.settings = next;
     try {
-      await this.persist();
+      // 组合根保证「先落盘成功、再更新快照」；失败时快照不变，无需在这里回滚。
+      await this.deps.commitSettings(next);
     } catch (error) {
-      this.plugin.settings = previous;
       new Notice(`设置保存失败：${errorMessage(error)}`);
       return;
     }
@@ -359,15 +370,6 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     }
   }
 
-  private async persist(): Promise<void> {
-    const host = this.plugin as Plugin & { saveSettings?: () => Promise<void> };
-    if (typeof host.saveSettings === 'function') {
-      await host.saveSettings();
-      return;
-    }
-    await this.plugin.saveData(this.plugin.settings);
-  }
-
   private async chooseJarFile(): Promise<void> {
     const result = await pickJarFile(this.isDesktop);
     if (result.status === 'canceled') return;
@@ -388,7 +390,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     renderDiagnosticsBusy(this.diagnosticsEl);
 
     try {
-      const persisted = readSettings(this.plugin.settings);
+      const persisted = this.current();
       const probe = await detectEnvironment(this.processRunner, {
         javaPath: this.javaInput?.getValue() ?? persisted.javaPath,
         jarPath: this.jarInput?.getValue() ?? persisted.jarPath,
@@ -410,7 +412,7 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
     if (!element) return;
 
     const seq = ++this.jarStatusSeq;
-    const persisted = readSettings(this.plugin.settings);
+    const persisted = this.current();
     const path = (this.jarInput?.getValue() ?? persisted.jarPath).trim();
     if (!path) {
       element.setText('状态：未配置');
@@ -436,13 +438,13 @@ class LocalPlantumlSettingTab extends PluginSettingTab {
  * 注册设置页（可注入 ProcessRunner、FileProbe 与变更回调）。
  * 主程序完成依赖装配后应调用本函数；registerSettings 是模块契约的兼容入口。
  */
-export function registerSettingsWithDeps(plugin: Plugin, deps: SettingsPageDeps = {}): void {
+export function registerSettingsWithDeps(plugin: Plugin, deps: SettingsPageDeps): void {
   // 编辑器功能由 main.ts 通过 registerEditorFeatures 注册，本模块只负责设置读写与重配通知
   plugin.addSettingTab(new LocalPlantumlSettingTab(plugin, deps));
 }
 
-/** 模块统一注册入口；可传依赖，未注入时使用桌面端默认实现 */
-export function registerSettings(plugin: Plugin, deps: SettingsPageDeps = {}): void {
+/** 模块统一注册入口；必须注入 getSettings / commitSettings 两个设置读写回调 */
+export function registerSettings(plugin: Plugin, deps: SettingsPageDeps): void {
   registerSettingsWithDeps(plugin, deps);
 }
 

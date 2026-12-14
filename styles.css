@@ -3,8 +3,51 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * @author xingkonghhc
  * @created 2026-12-12
- * @responsibility 提供内联图、错误卡、渲染态、浮窗、查看器与设置页诊断区的样式钩子。
+ * @responsibility 提供高亮、内联图、错误卡、渲染态、浮窗、查看器、离屏工具与设置页诊断区的唯一静态样式来源。
+ *
+ * 行数豁免：Obsidian 只会自动加载插件根目录的单个 styles.css，无法按模块拆分；
+ * 本文件允许超过 500 行，作为已确认的单文件例外，不再额外引入 @import。
  */
+
+/* ------------------------------------------------------------------------- */
+/* 编辑器语法高亮：token 配色（与 editor/highlight/decorations.ts 的类名一一对应） */
+/* ------------------------------------------------------------------------- */
+
+/* 变量名沿用 0.1.1 的高亮短名，避免破坏用户已有的配色覆盖 */
+:root,
+.theme-light {
+  --puml-keyword: #6f42c1;
+  --puml-directive: #b45309;
+  --puml-type: #0e7490;
+  --puml-arrow: #be123c;
+  --puml-string: #15803d;
+  --puml-comment: #64748b;
+  --puml-number: #a21caf;
+  --puml-stereotype: #475569;
+}
+
+.theme-dark {
+  --puml-keyword: #c4b5fd;
+  --puml-directive: #fcd34d;
+  --puml-type: #67e8f9;
+  --puml-arrow: #fda4af;
+  --puml-string: #86efac;
+  --puml-comment: #94a3b8;
+  --puml-number: #f0abfc;
+  --puml-stereotype: #cbd5e1;
+}
+
+.plantuml-hl-keyword { color: var(--puml-keyword); }
+.plantuml-hl-directive { color: var(--puml-directive); }
+.plantuml-hl-type { color: var(--puml-type); }
+.plantuml-hl-arrow { color: var(--puml-arrow); }
+.plantuml-hl-string { color: var(--puml-string); }
+.plantuml-hl-comment { color: var(--puml-comment); font-style: italic; }
+.plantuml-hl-number { color: var(--puml-number); }
+.plantuml-hl-stereotype { color: var(--puml-stereotype); }
+
+.plantuml-hl-directive,
+.plantuml-hl-arrow { font-weight: 700; }
 
 /* ------------------------------------------------------------------------- */
 /* 内联图容器及其状态                                                         */
@@ -120,7 +163,10 @@ body[data-plantuml-inline-align='right'] {
 
 /* Live Preview 出错行与错误源码面板共用：红色波浪下划线，不遮挡文字 */
 .plantuml-error-line {
-  text-decoration: underline wavy #e5484d;
+  --plantuml-error-underline: #e5484d;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--plantuml-error-underline);
   text-underline-offset: 2px;
 }
 
@@ -136,11 +182,6 @@ body[data-plantuml-inline-align='right'] {
   font-size: var(--font-ui-smaller);
   line-height: 1.5;
   white-space: pre;
-}
-
-.plantuml-error-source .plantuml-error-line {
-  text-decoration: underline wavy #e5484d;
-  text-underline-offset: 2px;
 }
 
 /* 源码面板在上、原因在下：给紧跟其后的原因留出间距 */
@@ -179,6 +220,11 @@ body[data-plantuml-inline-align='right'] {
   --plantuml-float-accent: var(--interactive-accent);
 
   position: fixed; z-index: var(--layer-popover, 30); display: block; box-sizing: border-box;
+  /* 几何由 JS 通过 setCssProps 写入；默认值与 DEFAULT_FLOATING_WIDTH/HEIGHT 一致 */
+  left: var(--plantuml-float-x, 0px);
+  top: var(--plantuml-float-y, 0px);
+  width: var(--plantuml-float-w, 520px);
+  height: var(--plantuml-float-h, 360px);
   overflow: hidden; border: 1px solid var(--plantuml-float-border);
   border-radius: var(--plantuml-float-radius); background: var(--plantuml-float-surface);
   box-shadow: var(--plantuml-float-shadow); color: var(--plantuml-float-text);
@@ -196,10 +242,12 @@ body[data-plantuml-inline-align='right'] {
 .plantuml-floating-canvas.is-dragging { cursor: grabbing; }
 .plantuml-floating[data-plantuml-state='error'] .plantuml-floating-canvas { cursor: default; }
 
-/* 图片由缩放模型写入 transform；object-fit: contain 保证异常宽高比时仍等比显示 */
+/* 图片由缩放模型写入 3 个变量；object-fit: contain 保证异常宽高比时仍等比显示 */
 .plantuml-floating-image {
   position: absolute; top: 0; left: 0; max-width: none; max-height: none;
   object-fit: contain; transform-origin: 0 0; pointer-events: none; user-select: none;
+  transform: translate(var(--plantuml-zoom-x, 0px), var(--plantuml-zoom-y, 0px))
+    scale(var(--plantuml-zoom-scale, 1));
 }
 
 .plantuml-floating-hint {
@@ -349,30 +397,70 @@ body[data-plantuml-inline-align='right'] {
 }
 
 /* ------------------------------------------------------------------------- */
-/* 查看器（全屏覆盖）                                                         */
+/* 查看器（全屏覆盖；modalEl 同时带宿主 .modal，用复合选择器稳定覆盖默认值）   */
 /* ------------------------------------------------------------------------- */
 
-.plantuml-viewer {
+.modal.plantuml-viewer {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   max-width: none;
+  padding: 0;
+  border-radius: 0;
   background: var(--background-primary);
 }
 
+/* 复合根选择器（0,3,0）压过宿主 .modal/.modal-content，不依赖样式加载顺序 */
+.modal.plantuml-viewer .plantuml-viewer-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
 .plantuml-viewer-toolbar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.plantuml-viewer-canvas {
+/* 标题单行省略：文件名/块行号过长时不挤压按钮 */
+.plantuml-viewer-heading {
+  flex: 1 1 auto;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plantuml-viewer-canvas {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
+  cursor: grab;
   touch-action: none;
+  user-select: none;
+}
+.plantuml-viewer-canvas.is-dragging { cursor: grabbing; }
+
+/* 缩放由 CSS 变量驱动；表达式只在这里出现一次 */
+.plantuml-viewer-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  max-height: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none;
+  user-select: none;
+  transform: translate(var(--plantuml-zoom-x, 0px), var(--plantuml-zoom-y, 0px))
+    scale(var(--plantuml-zoom-scale, 1));
 }
 
 /* 缩放百分比文本（viewer 与 floating 共用） */
@@ -419,15 +507,34 @@ body[data-plantuml-inline-align='right'] {
 }
 
 /* ------------------------------------------------------------------------- */
+/* 离屏工具：剪贴板兜底节点与文件选择 input（瞬时挂载，不可见、不占位）        */
+/* ------------------------------------------------------------------------- */
+
+.plantuml-offscreen {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  opacity: 0;
+}
+
+/* display:none 不影响 input.click() 打开系统文件选择器 */
+.plantuml-file-input {
+  display: none;
+}
+
+/* ------------------------------------------------------------------------- */
 /* 打印 / PDF 导出：隐藏瞬时状态，保留图片并避免分页切断                      */
 /* ------------------------------------------------------------------------- */
 
 @media print {
-  /* 「等待渲染… / 渲染中…」提示、进度条与「未更新」角标不得印进 PDF */
+  /* 「等待渲染… / 渲染中…」提示、进度条与「未更新」角标不得印进 PDF；
+     浮窗变体提高一级选择器，覆盖 .plantuml-floating .plantuml-render-badge 的 display */
   .plantuml-progress,
   .plantuml-render-badge,
-  .plantuml-render-hint {
-    display: none !important;
+  .plantuml-render-hint,
+  .plantuml-floating .plantuml-progress,
+  .plantuml-floating .plantuml-render-badge {
+    display: none;
   }
 
   /* 图片按正文宽度等比缩放，不因导出容器尺寸差异溢出页面 */
@@ -436,31 +543,34 @@ body[data-plantuml-inline-align='right'] {
     height: auto;
   }
 
-  /* 图与图块尽量不跨页拆分 */
+  /* 图与图块尽量不跨页拆分；打印上下文用 paged media 属性，避免多列属性的误用告警 */
   .plantuml-render,
   .plantuml-render-image {
-    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 
 /* ------------------------------------------------------------------------- */
-/* 隐藏状态兜底：[hidden] 必须真正不参与布局（放在末尾以便覆盖上文 display）   */
+/* 隐藏状态兜底：不使用强制优先级标记，用「类名+[hidden]」覆盖组件 display 声明  */
 /* ------------------------------------------------------------------------- */
 
-/* 说明：兜底规则的原因如下。
- * 插件的显示/隐藏依赖 element.hidden，但上文 .plantuml-render-image
- * （display:block 样式声明）、.plantuml-error-actions / .plantuml-floating-toolbar
- * （display:flex）等规则会覆盖浏览器对 [hidden] 的默认 display:none，
- * 造成语法错误时旧图残留、提示与错误面板不消失。
- * 用 !important 统一兜底：优先级高于插件内任何 display 声明（含内联样式）。
- */
-.plantuml-render [hidden],
-.plantuml-floating [hidden],
+/* 说明：插件用 element.hidden 控制显隐。下列类在其他规则中声明了 display，
+ * UA 的 [hidden]{display:none} 会被覆盖，因此在文件末尾提高优先级。
+ * 新增带 display 的可隐藏元素时必须在此追加选择器（市场 lint 禁止强制优先级）。 */
+.plantuml-render-image[hidden],
+.plantuml-render-hint[hidden],
+.plantuml-render-badge[hidden],
+.plantuml-progress[hidden],
+.plantuml-error[hidden],
+.plantuml-error-title[hidden],
+.plantuml-error-source[hidden],
+.plantuml-error-detail[hidden],
+.plantuml-error-actions[hidden],
+.plantuml-floating[hidden],
+.plantuml-floating .plantuml-floating-toolbar[hidden],
+.plantuml-floating .plantuml-floating-hint[hidden],
+.plantuml-floating .plantuml-render-badge[hidden],
+.plantuml-floating .plantuml-floating-image[hidden],
 .plantuml-viewer [hidden] {
-  display: none !important;
-}
-
-/* 双保险：内联图本体被隐藏时不显示（容器可能被 Obsidian 额外包裹/替换） */
-.plantuml-render-image[hidden] {
-  display: none !important;
+  display: none;
 }

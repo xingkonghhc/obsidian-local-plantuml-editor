@@ -225,18 +225,18 @@ function runOnce(
     let settled = false;
     let stdout = '';
     let stderr = '';
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
 
     const finish = (outcome: RunOutcome): void => {
       if (settled) return;
       settled = true;
-      if (timer !== undefined) clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
       resolve({ ...outcome, stdout, stderr });
     };
 
     try {
       const handle = runner.spawn({ command, args });
-      timer = setTimeout(() => {
+      timer = window.setTimeout(() => {
         // 先落定超时结果再 kill：部分运行器会在 kill 时同步派发 exit，
         // 若顺序相反，超时会被误判为进程退出。
         finish({ code: null, signal: null, stdout: '', stderr: '', timedOut: true });

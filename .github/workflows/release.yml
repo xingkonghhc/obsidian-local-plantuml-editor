@@ -1,0 +1,188 @@
+# Copyright (c) 2026 xingkonghhc
+# @author xingkonghhc
+# @created 2026-12-14
+# @responsibility 提供 tag 触发的发布流水线：可复现构建、为三件套生成 build provenance，并创建 GitHub Release。
+#
+# 设计依据：发布设计文档第 5 节。
+# 约定：
+#   1. 顶层 permissions 为空，权限全部在 job 级显式授予（最小化）。
+#   2. 所有 Action 按 commit SHA 固定，行尾注释保留可读版本号。
+#   3. 只有 tag push 才创建 Release；workflow_dispatch 仅演练构建与签名。
+
+name: release
+
+on:
+  push:
+    tags:
+      # Actions 的过滤器语法中 `+` 表示「前一个字符出现一次或多次」，`.` 是普通字符，
+      # 因此该模式匹配 0.1.2 这类三段版本号（等价正则 ^[0-9]+\.[0-9]+\.[0-9]+$）。
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # 同一 ref 的发布串行执行，且不取消进行中的发布，避免半成品 Release。
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建与签名
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # 读代码 + Sigstore OIDC 签名 + 写 attestation；不需要写仓库内容。
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: 检出
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 需要完整历史做「tag 是否来自 main」的判断。
+          fetch-depth: 0
+          # 不在本地留下凭据，构建步骤即使被投毒也拿不到推送能力。
+          persist-credentials: false
+
+      - name: 安装 Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: 安装依赖
+        # 发布链只允许 npm ci，保证依赖来自提交的 lock。
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: 构建
+        run: npm run build
+
+      - name: 校验 tag、版本与产物
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          npm run verify -- --skip-build
+          # 用 heredoc 传脚本，避免在 YAML 里写转义地狱的单行代码。
+          node --input-type=commonjs <<'NODE'
+          const fs = require('node:fs');
+          const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+          const manifest = read('manifest.json');
+          const pkg = read('package.json');
+          const versions = read('versions.json');
+          const version = manifest.version;
+          const fail = (msg) => { console.error(`✘ ${msg}`); process.exit(1); };
+          if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`manifest.version 非法：${version}`);
+          if (pkg.version !== version) fail(`package.json ${pkg.version} ≠ manifest ${version}`);
+          if (versions[version] !== manifest.minAppVersion) {
+            fail(`versions.json 缺少 ${version} → ${manifest.minAppVersion}`);
+          }
+          if (process.env.REF_TYPE === 'tag' && process.env.REF_NAME !== version) {
+            fail(`tag ${process.env.REF_NAME} ≠ manifest ${version}`);
+          }
+          for (const file of ['main.js', 'manifest.json', 'styles.css']) {
+            if (!fs.existsSync(file) || fs.statSync(file).size === 0) fail(`${file} 缺失或为空`);
+          }
+          console.log(`✔ 版本 ${version}，三件产物齐全`);
+          NODE
+
+      - name: 确认 tag 来自 main
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD origin/main
+
+      - name: 确认构建未改动受版本控制的文件
+        # 构建只允许产出被忽略的 main.js；若改了 styles.css/manifest.json 等，直接失败。
+        run: test -z "$(git status --porcelain --untracked-files=no)"
+
+      - name: 记录 SHA-256
+        run: sha256sum main.js manifest.json styles.css | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: 生成构建来源证明
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          # 三件套逐文件签名；发布后再按摘要回读校验。
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            main.js
+            manifest.json
+            styles.css
+          # 三件套缺一即失败，杜绝空发布。
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: 创建 Release 并校验
+    needs: build
+    # 必须同时判断事件与 ref：在 tag 上手动 dispatch 时 ref_type 也是 tag。
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # 只写 Release；不 checkout、不执行仓库脚本，只调用托管 runner 自带的 gh。
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release
+
+      - name: 创建 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # --verify-tag：tag 不存在时失败，避免误建 Release；
+          # Release 已存在时同样失败，从而不会覆盖已签名资产。
+          gh release create "$TAG" \
+            release/main.js release/manifest.json release/styles.css \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "PlantUML Local Editor $TAG" \
+            --generate-notes
+
+      - name: 校验已发布资产与 attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p verify
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir verify --clobber
+          node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("verify/manifest.json", "utf8"));
+            if (manifest.version !== process.env.TAG) {
+              console.error(`✘ Release manifest ${manifest.version} ≠ tag ${process.env.TAG}`);
+              process.exit(1);
+            }
+          '
+          # attestation 可能略晚于 Release 可见，重试几次再判定失败。
+          for file in main.js manifest.json styles.css; do
+            ok=0
+            for attempt in 1 2 3 4 5; do
+              if gh attestation verify "verify/$file" --repo "$GITHUB_REPOSITORY"; then ok=1; break; fi
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then echo "✘ attestation 校验失败：$file"; exit 1; fi
+          done
+          sha256sum verify/* | tee -a "$GITHUB_STEP_SUMMARY"

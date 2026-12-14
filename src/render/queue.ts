@@ -218,7 +218,7 @@ export function createQueue(options: QueueOptions = {}): RenderQueue {
         }
         entry = {
           dedupeKey: task.dedupeKey,
-          run: task.run as () => Promise<unknown>,
+          run: task.run,
           waiters: [],
         };
         pending.push(entry);
